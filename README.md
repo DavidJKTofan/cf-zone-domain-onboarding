@@ -103,12 +103,12 @@ The SASE onboarding guide covers 19 steps across 7 phases:
 
 ### Domain Migration Guide
 
-The zero-downtime domain migration guide covers 15 steps across 4 phases:
+The zero-downtime domain migration guide covers 16 steps across 4 phases:
 
 1. **Phase 0: Preparation** - Rollback strategy, DNS backup, monitoring, stakeholder communication
-2. **Phase 1: Partial Setup** - Add zone, configure SSL/TLS, create DNS records, test with /etc/hosts
-3. **Phase 2: Full Setup** - Handle DNSSEC, convert to full setup, update nameservers
-4. **Phase 3: Enable Proxy** - Enable orange cloud, route traffic, IaC/CI-CD setup
+2. **Phase 1: Partial Setup** - Add zone, verify ownership, prepare SSL/TLS certificates, create DNS records, protect the origin, test with /etc/hosts
+3. **Phase 2: Full Setup** - Handle DNSSEC, lower TTLs, convert to full setup, update nameservers
+4. **Phase 3: Enable Proxy** - Enable orange cloud, security cleanup and hardening, IaC/CI-CD setup
 
 ### Cloudflare for SaaS Guide
 

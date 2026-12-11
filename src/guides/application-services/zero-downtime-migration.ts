@@ -4,14 +4,19 @@ import type { MigrationStep } from '../../types';
 
 /**
  * Migration steps for zero-downtime Cloudflare domain migration
- * using Partial (CNAME) Setup transitioning to Full Setup
+ * using Partial (CNAME) Setup transitioning to Full Setup.
+ *
+ * Step-specific alerts and command examples live in public/scripts.js
+ * (getMigrationWarning / getMigrationCommandExample) and are keyed by step `id`.
+ * Saved progress is keyed by array position: if you reorder steps or checkpoints,
+ * bump this guide's entry in STATE_VERSIONS in public/scripts.js.
  */
 export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
     {
         id: 'preparation',
         title: 'Migration Preparation & Rollback Strategy',
         description:
-            'Before starting the migration, prepare your rollback strategy, backup DNS records, plan monitoring, and communicate with stakeholders. Keep legacy DNS active for 7-14 days post-cutover to facilitate potential rollback. For multi-zone migrations, use a crawl/walk/run approach: start with test domains, then low-risk domains, then critical domains.',
+            'Before starting the migration, prepare your rollback strategy, back up your DNS records, plan monitoring, and communicate with stakeholders. Keep your current DNS provider and its zone intact for 7-14 days after cutover, so you can roll back by restoring the original nameservers at your registrar. For multi-zone migrations, use a crawl/walk/run approach: start with test domains, then low-risk domains, then critical domains.',
         estimatedTime: '30 minutes - 2 hours',
         checkpoints: [
             { id: 'zone-inventory', label: 'Zone inventory documented (owner, registrar, expiry, criticality, migration status)', completed: false, optional: true },
@@ -19,11 +24,14 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
             { id: 'rollback-plan', label: 'Rollback procedure documented (revert nameservers to original)', completed: false, optional: false },
             { id: 'grace-period-planned', label: 'Grace period scheduled (keep legacy DNS active 7-14 days post-migration)', completed: false, optional: false },
             { id: 'monitoring-strategy', label: 'Monitoring strategy defined (uptime, DNS, SSL, application health)', completed: false, optional: false },
+            { id: 'cf-notifications-planned', label: 'Cloudflare notifications planned (Origin Error Rate, Passive Origin Monitoring) and Health Checks considered', completed: false, optional: true },
             { id: 'stakeholders-notified', label: 'Stakeholders notified of migration timeline and maintenance window', completed: false, optional: false },
             { id: 'decommission-plan', label: 'Legacy DNS decommission plan created (timeline, backup retention)', completed: false, optional: true },
         ],
         documentation: [
             'https://developers.cloudflare.com/fundamentals/performance/minimize-downtime/',
+            'https://developers.cloudflare.com/notifications/get-started/',
+            'https://developers.cloudflare.com/health-checks/',
             'https://developers.cloudflare.com/terraform/tutorial/revert-configuration/',
         ],
         phase: 0,
@@ -33,17 +41,18 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         id: 'add-zone',
         title: 'Add Zone to Cloudflare',
         description:
-            'Add your domain to Cloudflare. Partial (CNAME) Setup requires a Business or Enterprise plan. This setup allows you to use Cloudflare on specific subdomains while keeping your existing DNS provider. Note: Zones remain in pending state for 45 days before being removed - complete the migration within this window.',
+            'Add your domain to Cloudflare and select a Business or Enterprise plan, which Partial (CNAME) Setup requires. Partial Setup lets you configure and test Cloudflare while your current DNS provider stays authoritative. It is not available for domains registered with Cloudflare Registrar. Until the zone is activated it shows as Pending: a pending zone on a paid plan stays pending until you activate or remove it (Free-plan pending zones, and zones left without a plan, are deleted after 28 days). Do not send production traffic through a pending zone.',
         estimatedTime: '5 minutes',
         checkpoints: [
             { id: 'zone-added', label: 'Domain added to Cloudflare account', completed: false, optional: false },
             { id: 'plan-selected', label: 'Business or Enterprise plan selected (required for Partial Setup)', completed: false, optional: false },
-            { id: 'pending-deadline-noted', label: 'Migration deadline noted (45 days from zone creation)', completed: false, optional: true },
+            { id: 'registrar-checked', label: 'Domain is not registered with Cloudflare Registrar (Partial Setup is not supported there)', completed: false, optional: false },
         ],
         documentation: [
             'https://developers.cloudflare.com/fundamentals/account/create-account/',
             'https://developers.cloudflare.com/fundamentals/manage-domains/add-site/',
             'https://developers.cloudflare.com/dns/zone-setups/partial-setup/',
+            'https://developers.cloudflare.com/dns/zone-setups/reference/domain-status/',
         ],
         images: ['/img/application-services/step-1-add-zone.png'],
         dashboardLink: 'https://dash.cloudflare.com/?to=/:account/add-site',
@@ -54,7 +63,7 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         id: 'convert-partial',
         title: 'Convert to Partial (CNAME) Setup',
         description:
-            'Convert your zone to Partial Setup to enable testing before changing nameservers. This allows your live traffic to continue through your existing provider.',
+            'On the zone Overview page, select Convert to CNAME DNS Setup. This lets you test before changing nameservers: live traffic keeps flowing through your current DNS provider. Save the Verification TXT Record that Cloudflare shows (you can find it again on the DNS Records page). If you create zones through the API, you can create the zone with type "partial" directly instead of converting it.',
         estimatedTime: '5 minutes',
         checkpoints: [
             { id: 'zone-converted', label: 'Zone converted to Partial Setup', completed: false, optional: false },
@@ -62,7 +71,7 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         ],
         documentation: ['https://developers.cloudflare.com/dns/zone-setups/partial-setup/setup/#1-convert-your-zone-and-review-dns-records'],
         images: ['/img/application-services/step-2-convert-partial.png'],
-        dashboardLink: 'https://dash.cloudflare.com/?to=/:account/:zone/dns/settings/convert-zone',
+        dashboardLink: 'https://dash.cloudflare.com/?to=/:account/:zone',
         phase: 1,
         phaseTitle: 'Partial Setup (Testing)',
     },
@@ -70,16 +79,17 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         id: 'verify-ownership',
         title: 'Verify Domain Ownership',
         description:
-            'Add the verification TXT record to your authoritative DNS provider to prove domain ownership. This record must remain in place during Partial Setup.',
-        estimatedTime: '5-10 minutes',
+            'Add the Verification TXT Record (cloudflare-verify) at your authoritative DNS provider to prove domain ownership. If your provider appends the domain name automatically, enter only cloudflare-verify as the record name. Cloudflare checks the record, activates the zone, and sends a confirmation email; this can take a few hours. Keep the record in place for as long as the zone uses Partial Setup.',
+        estimatedTime: '5-10 minutes (verification can take a few hours)',
         checkpoints: [
             { id: 'txt-added', label: 'Verification TXT record added at authoritative DNS', completed: false, optional: false },
-            { id: 'verification-confirmed', label: 'Cloudflare confirmed domain ownership via email', completed: false, optional: false },
+            { id: 'verification-confirmed', label: 'Zone status is Active (confirmation email received)', completed: false, optional: false },
+            { id: 'zone-hold-enabled', label: 'Zone hold enabled so no other Cloudflare account can add this domain (Enterprise, on by default)', completed: false, optional: true },
         ],
         documentation: [
             'https://developers.cloudflare.com/dns/zone-setups/partial-setup/setup/#2-verify-ownership-for-your-domain',
-            'https://developers.cloudflare.com/fundamentals/user-profiles/verify-email-address/',
-            'https://developers.cloudflare.com/dns/zone-setups/reference/domain-status/'
+            'https://developers.cloudflare.com/dns/zone-setups/reference/domain-status/',
+            'https://developers.cloudflare.com/fundamentals/account/account-security/zone-holds/',
         ],
         images: ['/img/application-services/step-3-verify-ownership.png'],
         phase: 1,
@@ -89,18 +99,23 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         id: 'configure-ssl',
         title: 'Prepare SSL/TLS Certificates',
         description:
-            'Order Advanced Certificates with TXT validation method, or upload a custom certificate. This ensures SSL/TLS is ready before DNS migration.',
+            "Get an edge certificate Active for every hostname before you proxy it. Plan ahead for the conversion to Full Setup, which replaces a Partial zone's per-hostname Universal SSL certificates with one wildcard Universal certificate. To avoid a certificate gap, Cloudflare recommends an Advanced Certificate (Advanced Certificate Manager add-on, ideally with Delegated DCV; TXT DCV also works) or an uploaded custom certificate (Business and Enterprise). Universal SSL alone also works, with three limits: you must update nameservers within 72 hours of converting, the new certificate takes 15 minutes to 24 hours to issue, and it then only covers the apex and first-level subdomains. For the connection to your origin, use Full (strict), or Automatic SSL/TLS where available.",
         estimatedTime: '10-15 minutes',
         checkpoints: [
-            { id: 'ssl-mode-selected', label: 'SSL/TLS encryption mode configured (Full or Full Strict recommended)', completed: false, optional: false },
-            { id: 'cert-ordered', label: 'Advanced Certificate ordered (or custom certificate uploaded)', completed: false, optional: false },
-            { id: 'txt-validation-added', label: 'DCV TXT validation record added to authoritative DNS', completed: false, optional: false },
+            { id: 'ssl-mode-selected', label: 'SSL/TLS encryption mode set to Full (strict), or Automatic SSL/TLS', completed: false, optional: false },
+            { id: 'cert-ordered', label: 'Edge certificate chosen: Advanced or custom certificate (recommended), or Universal SSL with the 72-hour limit accepted', completed: false, optional: false },
+            { id: 'txt-validation-added', label: 'DCV records (Delegated DCV CNAME or TXT) added at authoritative DNS (not needed for uploaded custom certificates)', completed: false, optional: false },
+            { id: 'deep-subdomains-covered', label: 'Hostnames deeper than one level (e.g., a.b.example.com) covered by an Advanced or custom certificate', completed: false, optional: true },
             { id: 'cert-active', label: 'Certificate status is Active', completed: false, optional: false },
         ],
         documentation: [
+            'https://developers.cloudflare.com/dns/zone-setups/conversions/convert-partial-to-full/#1-prepare-cloudflare-ssltls',
             'https://developers.cloudflare.com/ssl/edge-certificates/advanced-certificate-manager/manage-certificates/',
+            'https://developers.cloudflare.com/ssl/edge-certificates/changing-dcv-method/methods/delegated-dcv/',
             'https://developers.cloudflare.com/ssl/edge-certificates/changing-dcv-method/methods/txt/',
             'https://developers.cloudflare.com/ssl/edge-certificates/custom-certificates/uploading/',
+            'https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/enable-universal-ssl/',
+            'https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/',
             'https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/',
         ],
         images: ['/img/application-services/step-4-configure-ssl.png'],
@@ -112,10 +127,11 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         id: 'configure-dns',
         title: 'Create DNS Records and Configuration',
         description:
-            'Add DNS records for testing during Partial Setup. Only A, AAAA, and CNAME records can be added at this stage. MX records (email), TXT records (SPF, DKIM, DMARC), SRV records (services), and other record types will be added later after converting to Full Setup in Step 11. Apply configurations (WAF, Rules, caching) for the records you create now.',
+            'Create the DNS records you want to test, set to Proxied so you can test them through Cloudflare. In the dashboard, a Partial Setup zone only accepts A, AAAA, and CNAME records (the types that can be proxied). Other record types (MX, TXT for SPF/DKIM/DMARC, SRV, CAA, and others) are added when you convert to Full Setup, or you can create them now through the API or Terraform to shorten that step. Then apply your configuration (WAF, Rules, caching) to these hostnames. Leave the records at your current DNS provider unchanged: visitors keep reaching your origin directly.',
         estimatedTime: '20-60 minutes',
         checkpoints: [
             { id: 'dns-imported', label: 'DNS records created in Cloudflare', completed: false, optional: false },
+            { id: 'other-records-staged', label: 'MX, TXT, SRV, and other records pre-created through the API or Terraform', completed: false, optional: true },
             { id: 'waf-configured', label: 'WAF rules configured', completed: false, optional: true },
             { id: 'rules-configured', label: 'Rules configured', completed: false, optional: true },
             { id: 'cache-configured', label: 'Cache configuration reviewed', completed: false, optional: true },
@@ -123,6 +139,7 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         documentation: [
             'https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/',
             'https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/',
+            'https://developers.cloudflare.com/dns/zone-setups/partial-setup/setup/#other-record-types',
             'https://developers.cloudflare.com/dns/proxy-status/',
             'https://developers.cloudflare.com/waf/',
             'https://developers.cloudflare.com/cache/',
@@ -137,19 +154,21 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         id: 'protect-origin',
         title: 'Protect Your Origin Server',
         description:
-            'Configure your origin server to accept traffic from Cloudflare.',
+            'Make sure your origin accepts traffic from Cloudflare, then plan to lock it down so it only accepts traffic that passed through your zone. Allowing Cloudflare IP ranges is necessary but not sufficient: the ranges are shared by all Cloudflare customers, so anyone who learns your origin IP can reach it through their own Cloudflare zone with no WAF in the way. Add origin authentication: zone-level or per-hostname Authenticated Origin Pulls with your own client certificate (the global AOP certificate is shared across accounts), or Cloudflare Tunnel, which needs no inbound ports at all. Roll out AOP with optional client-certificate verification first, then require it.',
         estimatedTime: '10-15 minutes',
         checkpoints: [
-            { id: 'cf-ips-allowlisted', label: 'Cloudflare IP addresses are not blocked, or optimally allowlisted at origin firewall', completed: false, optional: false },
-            { id: 'authenticated-origin-pulls', label: 'Authenticated Origin Pulls (mTLS) reviewed', completed: false, optional: true },
-            { id: 'cloudflare-tunnel', label: 'Cloudflare Tunnel reviewed', completed: false, optional: true },
+            { id: 'cf-ips-allowlisted', label: 'Cloudflare IP ranges allowed at the origin firewall (not blocked or rate-limited)', completed: false, optional: false },
+            { id: 'authenticated-origin-pulls', label: 'Origin authentication planned: zone-level or per-hostname AOP with your own certificate (not global AOP)', completed: false, optional: true },
+            { id: 'cloudflare-tunnel', label: 'Cloudflare Tunnel evaluated (outbound-only, no public origin IP)', completed: false, optional: true },
+            { id: 'origin-leaks-audited', label: 'Origin IP exposure reviewed (DNS-only records, MX/SPF, mail on the same server, hosting provider default hostname, IPv6)', completed: false, optional: true },
+            { id: 'origin-host-validation', label: 'Origin rejects requests with an unknown Host header or SNI', completed: false, optional: true },
         ],
         documentation: [
             'https://developers.cloudflare.com/fundamentals/security/protect-your-origin-server/',
             'https://developers.cloudflare.com/fundamentals/concepts/cloudflare-ip-addresses/',
             'https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/',
             'https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/',
-            'https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/'
+            'https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/',
         ],
         phase: 1,
         phaseTitle: 'Partial Setup (Testing)',
@@ -158,12 +177,12 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         id: 'local-testing',
         title: 'Test via /etc/hosts Override',
         description:
-            'Test your Cloudflare configuration locally by overriding DNS with /etc/hosts entries pointing to Cloudflare Anycast IPs. Note: Your CNAME Setup zone must be in Active status (TXT verification completed) before you can retrieve the assigned Cloudflare IPs via dig.',
+            'Test your Cloudflare configuration from your own machine before any public DNS change. Look up the Cloudflare anycast IPs for a proxied hostname (for example, www.example.com.cdn.cloudflare.net), then point the hostname at them in your hosts file, or use curl --resolve for a single request. This only works once the zone is Active (TXT verification completed) and the record is proxied in Cloudflare.',
         estimatedTime: '15-30 minutes',
         checkpoints: [
             { id: 'zone-active-verified', label: 'Zone status is Active (TXT verification completed)', completed: false, optional: false },
-            { id: 'cf-ips-retrieved', label: 'Cloudflare Anycast IPs retrieved (dig yourdomain.com.cdn.cloudflare.net)', completed: false, optional: false },
-            { id: 'hosts-updated', label: '/etc/hosts file updated with Cloudflare IPs', completed: false, optional: false },
+            { id: 'cf-ips-retrieved', label: 'Cloudflare anycast IPs retrieved (dig +short www.example.com.cdn.cloudflare.net)', completed: false, optional: false },
+            { id: 'hosts-updated', label: '/etc/hosts updated with Cloudflare IPs (or curl --resolve used)', completed: false, optional: false },
             { id: 'ssl-validated', label: 'SSL/TLS certificate validated locally (check certificate chain)', completed: false, optional: false },
             { id: 'cache-tested', label: 'Cache behavior tested (cf-cache-status header)', completed: false, optional: true },
             { id: 'rules-tested', label: 'WAF, Rules, and redirects validated', completed: false, optional: true },
@@ -172,7 +191,7 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
             'https://developers.cloudflare.com/fundamentals/concepts/how-cloudflare-works/',
             'https://developers.cloudflare.com/cache/concepts/cache-responses/',
             'https://developers.cloudflare.com/ssl/reference/certificate-statuses/',
-            'https://developers.cloudflare.com/dns/zone-setups/reference/domain-status/'
+            'https://developers.cloudflare.com/dns/zone-setups/reference/domain-status/',
         ],
         phase: 1,
         phaseTitle: 'Partial Setup (Testing)',
@@ -181,15 +200,16 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         id: 'iterate-config',
         title: 'Iterate Configuration Until Satisfied',
         description:
-            'Refine DNS records, SSL settings, WAF rules, caching policies, and other configurations based on local testing results. Repeat testing until ready.',
+            'Refine DNS records, SSL settings, WAF rules, caching policies, and other configurations based on local testing results. Repeat testing until ready. When you are done, remove the test entries from your hosts file so your machine sees real DNS during the cutover.',
         estimatedTime: '30 minutes - 2 hours',
         checkpoints: [
             { id: 'config-refined', label: 'Configuration adjusted based on test results', completed: false, optional: false },
             { id: 'all-tests-passed', label: 'All functionality validated in test environment', completed: false, optional: false },
+            { id: 'hosts-cleanup', label: '/etc/hosts test entries removed', completed: false, optional: false },
         ],
         documentation: [
             'https://developers.cloudflare.com/fundamentals/performance/minimize-downtime/',
-            'https://developers.cloudflare.com/resources/?filter-pcx_content_type=learning-path&filter-pcx_content_type=tutorial&filter-pcx_content_type=video'
+            'https://developers.cloudflare.com/resources/?filter-pcx_content_type=learning-path&filter-pcx_content_type=tutorial&filter-pcx_content_type=video',
         ],
         images: ['/img/application-services/step-8-iterate-config.png'],
         dashboardLink: 'https://dash.cloudflare.com/?to=/:account/:zone/security/settings',
@@ -197,40 +217,21 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         phaseTitle: 'Partial Setup (Testing)',
     },
     {
-        id: 'convert-full',
-        title: 'Convert to Full Setup',
-        description:
-            'Convert your zone from Partial to Full Setup. Cloudflare will become your authoritative DNS provider. After conversion, add remaining DNS record types that were not available during Partial Setup: MX records (email), TXT records (SPF, DKIM, DMARC, domain verification), SRV records (services), and any other required records. Optionally keep all DNS records as DNS-only (gray cloud) initially to ensure a smooth transition.',
-        estimatedTime: '5-10 minutes',
-        checkpoints: [
-            { id: 'zone-converted-full', label: 'Zone converted to Full Setup in dashboard', completed: false, optional: false },
-            { id: 'nameservers-noted', label: 'Assigned Cloudflare nameservers noted (two NS records)', completed: false, optional: false },
-            { id: 'remaining-records-added', label: 'MX, TXT, SRV, and other record types added to Cloudflare', completed: false, optional: false },
-            { id: 'records-unproxied', label: 'All DNS records set to DNS-only (gray cloud)', completed: false, optional: true },
-        ],
-        documentation: [
-            'https://developers.cloudflare.com/dns/zone-setups/conversions/convert-partial-to-full/',
-            'https://developers.cloudflare.com/dns/zone-setups/full-setup/',
-            'https://developers.cloudflare.com/dns/proxy-status/'
-        ],
-        images: ['/img/application-services/step-10-convert-full.png'],
-        dashboardLink: 'https://dash.cloudflare.com/?to=/:account/:zone/dns/settings',
-        phase: 2,
-        phaseTitle: 'Full Setup Migration (Live)',
-    },
-    {
         id: 'handle-dnssec',
-        title: 'Handle DNSSEC Migration',
+        title: 'Handle DNSSEC Before Converting',
         description:
-            'If DNSSEC is active at your current DNS provider, you must either disable it before migration (wait for DS record TTL to expire), or use multi-signer DNSSEC to avoid validation failures during the transition. This step requires Full Setup to be completed first.',
+            'Check whether DNSSEC is active for your domain (a DS record at your registrar). If it is, handle it before converting: Cloudflare recommends turning DNSSEC off at least 24 hours before converting to Full Setup. Remove the DS record at your registrar first, wait until it has expired from resolver caches (at least its TTL, often 24-48 hours), then turn off signing at your current DNS provider. Advanced alternative with no DNSSEC gap: multi-signer DNSSEC, which requires your current provider to support DNSKEY records at the zone apex and is set up after converting, before updating nameservers. If DNSSEC is not active, continue to the next step.',
         estimatedTime: '5 minutes (or 24-48 hours if waiting for DS TTL)',
         checkpoints: [
-            { id: 'dnssec-status-checked', label: 'DNSSEC status verified at current DNS provider and registrar', completed: false, optional: false },
-            { id: 'dnssec-disabled', label: 'DNSSEC disabled and DS record removed at registrar (if not using multi-signer)', completed: false, optional: true },
-            { id: 'ds-ttl-expired', label: 'Waited for DS record TTL to expire (typically 24-48h)', completed: false, optional: true },
-            { id: 'multisigner-setup', label: 'Multi-signer DNSSEC configured (alternative to disabling)', completed: false, optional: true },
+            { id: 'dnssec-status-checked', label: 'DNSSEC status checked (DS record at registrar)', completed: false, optional: false },
+            { id: 'dnssec-disabled', label: 'DS record removed at registrar (if not using multi-signer)', completed: false, optional: true },
+            { id: 'ds-ttl-expired', label: 'Waited for the old DS record TTL to expire (typically 24-48h) before converting', completed: false, optional: true },
+            { id: 'old-signing-disabled', label: 'Signing turned off at current DNS provider, only after the DS TTL expired', completed: false, optional: true },
+            { id: 'multisigner-setup', label: 'Multi-signer DNSSEC chosen instead (set up after converting, before the nameserver change)', completed: false, optional: true },
         ],
         documentation: [
+            'https://developers.cloudflare.com/dns/zone-setups/conversions/convert-partial-to-full/#2-update-settings-in-authoritative-dns',
+            'https://developers.cloudflare.com/dns/dnssec/',
             'https://developers.cloudflare.com/dns/dnssec/dnssec-active-migration/',
             'https://developers.cloudflare.com/dns/dnssec/multi-signer-dnssec/',
         ],
@@ -241,10 +242,10 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         id: 'lower-ttl',
         title: 'Lower TTL at Current DNS Provider',
         description:
-            'Reduce TTL values for NS records and critical DNS records at your current DNS provider. This minimizes caching duration and speeds up propagation when you change nameservers.',
+            'Lower the TTL of your DNS records at your current provider (including the NS records at your zone apex, if your provider allows it), then wait for the previous TTL to pass. Shorter TTLs make resolvers pick up the new answers sooner after cutover. You can do this while you wait for the DNSSEC change. The NS records in the parent zone (for example, .com) that delegate your domain have a TTL set by the registry (often 24-48 hours) that you cannot change, so some resolvers will keep using your old nameservers for a while after the switch.',
         estimatedTime: '5-10 minutes + wait time for TTL to expire',
         checkpoints: [
-            { id: 'ttl-lowered', label: 'TTL values reduced (150-300 seconds recommended)', completed: false, optional: false },
+            { id: 'ttl-lowered', label: 'TTL values reduced at current provider (for example, 150-300 seconds)', completed: false, optional: false },
             { id: 'ttl-propagated', label: 'Waited for previous TTL period to expire', completed: false, optional: false },
         ],
         documentation: [
@@ -255,22 +256,46 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         phaseTitle: 'Full Setup Migration (Live)',
     },
     {
+        id: 'convert-full',
+        title: 'Convert to Full Setup',
+        description:
+            'On the DNS Settings page, select Convert to Primary DNS. Converting does not change who answers DNS for your domain: your current provider stays authoritative until you update nameservers in the next step, and hostnames that are already proxied keep working. Then add the record types that were not available during Partial Setup (MX, TXT for SPF/DKIM/DMARC and domain verification, SRV, CAA, and others) and compare everything against your DNS backup. If you chose multi-signer DNSSEC, set it up now, before updating nameservers.',
+        estimatedTime: '10-30 minutes',
+        checkpoints: [
+            { id: 'zone-converted-full', label: 'Zone converted to Full Setup (Convert to Primary DNS)', completed: false, optional: false },
+            { id: 'nameservers-noted', label: 'Assigned Cloudflare nameservers noted (two NS records)', completed: false, optional: false },
+            { id: 'remaining-records-added', label: 'MX, TXT, SRV, CAA, and other records added and checked against your DNS backup', completed: false, optional: false },
+            { id: 'no-cdn-cname-imported', label: 'No CNAME records pointing to *.cdn.cloudflare.net imported', completed: false, optional: true },
+            { id: 'records-unproxied', label: 'DNS records set to DNS-only (gray cloud) for the cutover (recommended)', completed: false, optional: true },
+        ],
+        documentation: [
+            'https://developers.cloudflare.com/dns/zone-setups/conversions/convert-partial-to-full/',
+            'https://developers.cloudflare.com/dns/zone-setups/full-setup/',
+            'https://developers.cloudflare.com/fundamentals/performance/minimize-downtime/',
+            'https://developers.cloudflare.com/dns/proxy-status/',
+        ],
+        images: ['/img/application-services/step-10-convert-full.png'],
+        dashboardLink: 'https://dash.cloudflare.com/?to=/:account/:zone/dns/settings',
+        phase: 2,
+        phaseTitle: 'Full Setup Migration (Live)',
+    },
+    {
         id: 'change-nameservers',
         title: 'Update Nameservers at Registrar',
         description:
-            'Change nameservers at your domain registrar to the assigned Cloudflare nameservers. Ensure all DNS records are in place. Note: If you optionally kept records as DNS-only (gray cloud), TLS certificates from Cloudflare will not apply to traffic until proxy is enabled.',
-        estimatedTime: '5-10 minutes + propagation time',
+            "At your registrar, replace the existing nameservers with the two Cloudflare nameservers assigned to your zone, copied exactly. Remove the old ones: if another provider's nameserver is still listed, the zone will not activate (unless you use multi-provider DNS). The registrar update can take up to 24 hours, and some resolvers keep using the old nameservers until the parent zone's NS TTL expires; because both providers serve the same records, visitors are not affected. When Cloudflare detects the change, the zone becomes Active and you receive an email.",
+        estimatedTime: '5-10 minutes + propagation time (up to 24-48 hours)',
         checkpoints: [
             { id: 'dns-records-verified', label: 'All DNS records verified and in place', completed: false, optional: false },
-            { id: 'nameservers-updated', label: 'Cloudflare nameservers added at registrar (copy exactly, avoid typos)', completed: false, optional: false },
+            { id: 'nameservers-updated', label: 'Existing nameservers replaced with the two Cloudflare nameservers at the registrar (copied exactly)', completed: false, optional: false },
             { id: 'dns-cache-flushed', label: 'DNS cache flushed (dns.google/cache, one.one.one.one/purge-cache)', completed: false, optional: true },
-            { id: 'dns-propagated', label: 'DNS propagation confirmed (dig checks)', completed: false, optional: false },
-            { id: 'zone-active', label: 'Zone status changed to Active in Cloudflare', completed: false, optional: false },
+            { id: 'dns-propagated', label: 'Delegation confirmed (dig ns, dig +trace)', completed: false, optional: false },
+            { id: 'zone-active', label: 'Zone status is Active in Cloudflare (activation email received)', completed: false, optional: false },
         ],
         documentation: [
             'https://developers.cloudflare.com/dns/nameservers/update-nameservers/',
+            'https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/',
             'https://developers.cloudflare.com/dns/zone-setups/reference/domain-status/',
-            'https://developers.cloudflare.com/fundamentals/concepts/cloudflare-ip-addresses/',
         ],
         phase: 2,
         phaseTitle: 'Full Setup Migration (Live)',
@@ -279,13 +304,12 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         id: 'enable-proxy',
         title: 'Enable Proxied (Orange Cloud) Status',
         description:
-            'After DNS propagation is complete and the zone is Active, enable proxied status on DNS records to route traffic through Cloudflare. This activates CDN, WAF, DDoS protection, and other security features.',
+            'Once the zone is Active and your edge certificate is Active, switch your web records to Proxied (orange cloud) to route traffic through Cloudflare. This applies CDN, WAF, DDoS protection, and the rest of your configuration to those hostnames. Make sure your origin allows Cloudflare IP ranges first. Keep mail and other non-HTTP records DNS-only.',
         estimatedTime: '10-20 minutes',
         checkpoints: [
-            { id: 'hosts-cleanup', label: '/etc/hosts test entries removed', completed: false, optional: false },
             { id: 'cert-revalidated', label: 'SSL/TLS certificate is Active for all hostnames', completed: false, optional: false },
-            { id: 'origin-ips-allowed', label: 'Cloudflare IPs are not blocked or optimally allowlisted at origin firewall', completed: false, optional: true },
-            { id: 'proxy-enabled', label: 'Proxy status enabled (orange cloud) on DNS records', completed: false, optional: false },
+            { id: 'origin-ips-allowed', label: 'Cloudflare IP ranges allowed at the origin firewall', completed: false, optional: true },
+            { id: 'proxy-enabled', label: 'Proxy status enabled (orange cloud) on web DNS records', completed: false, optional: false },
             { id: 'traffic-flowing', label: 'Traffic flowing through Cloudflare (cf-ray header present)', completed: false, optional: false },
         ],
         documentation: [
@@ -303,27 +327,32 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         id: 'security-cleanup',
         title: 'Post-Migration Security Cleanup & Hardening',
         description:
-            'After migration is complete and traffic is flowing through Cloudflare, perform security cleanup and hardening. Remove temporary DNS records created during Partial Setup and audit all TXT records to reduce attack surface. DNS TXT records can expose SaaS integrations, verification tokens, and technology stack information to attackers for reconnaissance.',
+            'Once traffic flows through Cloudflare, close the remaining gaps. Remove leftover migration records and audit TXT records, which can expose SaaS integrations, verification tokens, and your technology stack to attackers. Enable DNSSEC. Lock the origin to your zone, and rotate the origin IP if it was public before the migration (historical DNS data still shows it). Audit WAF exceptions such as IP Access allow rules, broad Skip rules, and rules that turn off security features: each one lets matching traffic bypass the WAF. If you deployed managed rules in Log mode, switch them to blocking once Security Events look clean.',
         estimatedTime: '30 minutes - 1 hour',
         checkpoints: [
-            { id: 'verification-txt-removed', label: 'Verification TXT record (cloudflare-verify) removed from DNS', completed: false, optional: false },
+            { id: 'verification-txt-removed', label: 'cloudflare-verify TXT record removed (at the old provider, and in Cloudflare DNS if it was imported)', completed: false, optional: false },
             { id: 'txt-records-audited', label: 'All DNS TXT records audited for obsolete verification tokens (Google, Microsoft, Salesforce, etc.)', completed: false, optional: true },
             { id: 'dangling-cnames-checked', label: 'Checked for dangling CNAME records that could lead to subdomain takeover', completed: false, optional: true },
-            { id: 'dnssec-enabled', label: 'DNSSEC enabled on Cloudflare', completed: false, optional: true },
-            { id: 'origin-security-reviewed', label: 'Origin security reviewed (Authenticated Origin Pulls, Tunnel, IP allowlisting)', completed: false, optional: false },
-            { id: 'ssl-hardened', label: 'SSL/TLS settings hardened (minimum TLS version, cipher suites)', completed: false, optional: true },
-            { id: 'security-headers-configured', label: 'Security headers configured (HSTS, CSP, X-Frame-Options)', completed: false, optional: true },
-            { id: 'waf-rules-reviewed', label: 'WAF managed rules and custom rules reviewed', completed: false, optional: true },
+            { id: 'dnssec-enabled', label: 'DNSSEC enabled in Cloudflare and DS record added at the registrar', completed: false, optional: true },
+            { id: 'origin-security-reviewed', label: 'Origin locked to your zone (Tunnel, or AOP with your own certificate, plus a Cloudflare-only firewall)', completed: false, optional: false },
+            { id: 'origin-ip-rotated', label: 'Origin IP rotated if it was publicly exposed before the migration', completed: false, optional: true },
+            { id: 'ssl-hardened', label: 'Minimum TLS version set (custom cipher suites require Advanced Certificate Manager)', completed: false, optional: true },
+            { id: 'hsts-enabled', label: 'HSTS enabled once HTTPS works on every hostname (includeSubDomains and preload are hard to undo)', completed: false, optional: true },
+            { id: 'security-headers-configured', label: 'Security headers added (Add security headers managed transform; CSP through response header Transform Rules)', completed: false, optional: true },
+            { id: 'waf-rules-reviewed', label: 'WAF managed rules blocking, and exceptions audited (IP Access allow rules, Skip rules)', completed: false, optional: true },
             { id: 'api-tokens-audited', label: 'API tokens and access permissions audited', completed: false, optional: true },
         ],
         documentation: [
             'https://developers.cloudflare.com/dns/dnssec/',
-            'https://developers.cloudflare.com/security-center/security-insights/',
+            'https://developers.cloudflare.com/security/security-insights/',
+            'https://developers.cloudflare.com/fundamentals/security/protect-your-origin-server/',
+            'https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/',
             'https://developers.cloudflare.com/ssl/edge-certificates/additional-options/minimum-tls/',
             'https://developers.cloudflare.com/ssl/edge-certificates/additional-options/cipher-suites/',
-            'https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/',
+            'https://developers.cloudflare.com/ssl/edge-certificates/additional-options/http-strict-transport-security/',
             'https://developers.cloudflare.com/rules/transform/managed-transforms/reference/#add-security-headers',
             'https://developers.cloudflare.com/waf/managed-rules/',
+            'https://developers.cloudflare.com/waf/tools/ip-access-rules/',
             'https://developers.cloudflare.com/fundamentals/api/get-started/create-token/',
             'https://developers.cloudflare.com/fundamentals/manage-members/dashboard-sso/',
         ],
@@ -379,6 +408,6 @@ export const GUIDE_METADATA = {
     description: 'Migrate your domain to Cloudflare with zero downtime using Partial (CNAME) Setup transitioning to Full Setup.',
     category: 'application-services' as const,
     status: 'available' as const,
-    estimatedDuration: '2-4 hours',
-    version: '1.0.0',
+    estimatedDuration: '4-10 hours (over 1-3 days)',
+    version: '1.1.0',
 };

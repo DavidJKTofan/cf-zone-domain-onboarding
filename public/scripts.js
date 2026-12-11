@@ -5,7 +5,12 @@ class MigrationGuide {
         // Detect guide slug from URL for guide-specific state storage
         const pathMatch = window.location.pathname.match(/^\/guide\/([a-z0-9-]+)/);
         this.guideSlug = pathMatch ? pathMatch[1] : 'zero-downtime-migration';
-        this.storageKey = `cf-guide-state-${this.guideSlug}`;
+        // Saved progress is keyed by step/checkpoint position. When a guide's steps or
+        // checkpoints are reordered, bump its version here so old progress is not
+        // applied to the wrong checkboxes.
+        const STATE_VERSIONS = { 'zero-downtime-migration': 2 };
+        const stateVersion = STATE_VERSIONS[this.guideSlug];
+        this.storageKey = `cf-guide-state-${this.guideSlug}${stateVersion ? `-v${stateVersion}` : ''}`;
         this.state = this.loadState();
         this.init();
     }
@@ -383,7 +388,7 @@ class MigrationGuide {
 
         // Zero-Downtime Migration Guide warnings
         if (this.guideSlug === 'zero-downtime-migration') {
-            return this.getMigrationWarning(this.currentStepIndex);
+            return this.getMigrationWarning(step.id);
         }
 
         // Default: no warnings for unknown guides
@@ -582,65 +587,60 @@ class MigrationGuide {
     }
 
     /**
-     * Zero-Downtime Migration guide specific warnings
+     * Zero-Downtime Migration guide specific warnings (keyed by step id)
      */
-    getMigrationWarning(stepIndex) {
-        if (stepIndex === 1) {
-            return `
-                <div class="alert alert-info">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+    getMigrationWarning(stepId) {
+        const infoIcon = `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <div><strong>Zero Downtime:</strong> Converting to Partial (CNAME) Setup does <strong>not</strong> impact your live traffic. Your domain continues to operate normally through your existing DNS provider while you configure and test Cloudflare. Traffic only routes through Cloudflare when you explicitly enable it.</div>
-                </div>
-            `;
-        } else if (stepIndex === 7) {
-            return `
-                <div class="alert alert-warning">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    </svg>`;
+        const warningIcon = `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                    </svg>
-                    <div><strong>Prerequisites:</strong> Your CNAME Setup zone must be in Active status (TXT verification completed in Step 4) before the dig command will return Cloudflare Anycast IPs. If the zone is not active, dig will not resolve the .cdn.cloudflare.net hostname.</div>
-                </div>
-            `;
-        } else if (stepIndex === 8) {
-            return `
-                <div class="alert alert-warning">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                    </svg>
-                    <div><strong>DNSSEC Warning:</strong> If DNSSEC is currently enabled at your authoritative DNS provider, you must either disable it 24 hours before continuing, or set up multi-signer DNSSEC following the advanced guide.</div>
-                </div>
-            `;
-        } else if (stepIndex === 10) {
-            return `
+                    </svg>`;
+
+        const warnings = {
+            'convert-partial': `
                 <div class="alert alert-info">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <div><strong>Best Practice:</strong> Before changing nameservers in step 13, we recommend setting all DNS records to <strong>DNS-only (gray cloud)</strong> status. This allows you to verify DNS resolution is working correctly through Cloudflare before enabling proxy features. You can enable proxy status (orange cloud) later in Step 14 after confirming the migration is successful.</div>
+                    ${infoIcon}
+                    <div><strong>Zero Downtime:</strong> Converting to Partial (CNAME) Setup does <strong>not</strong> affect your live traffic. Your domain keeps resolving through your current DNS provider while you configure and test Cloudflare. Traffic only reaches Cloudflare for hostnames you explicitly point at it: your own hosts-file overrides during testing, and later the nameserver change.</div>
                 </div>
-            `;
-        } else if (stepIndex === 11) {
-            return `
+            `,
+            'local-testing': `
                 <div class="alert alert-warning">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                    </svg>
-                    <div><strong>Traffic Impact:</strong> Changing nameservers (NS records) at your registrar <strong>WILL impact live traffic</strong>. However, if you've followed the previous steps and properly prepared (lowered TTL, configured all DNS records, tested thoroughly), the transition should occur smoothly once the DNS TTL expires from your original authoritative DNS provider. Note: While records remain DNS-only (gray cloud), Cloudflare TLS certificates will not apply - your origin must handle TLS directly.</div>
+                    ${warningIcon}
+                    <div><strong>Prerequisites:</strong> The zone must be Active (TXT verification from <em>Verify Domain Ownership</em> completed) and the record must be proxied (orange cloud) in Cloudflare. Otherwise the <code>.cdn.cloudflare.net</code> lookup will not return Cloudflare anycast IPs.</div>
                 </div>
-            `;
-        } else if (stepIndex === 12) {
-            return `
+            `,
+            'handle-dnssec': `
                 <div class="alert alert-warning">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                    </svg>
-                    <div><strong>Critical:</strong> Before enabling proxy status, ensure your origin firewall allows Cloudflare IP addresses. Blocking Cloudflare IPs will cause downtime when you enable the orange cloud. Review the IP ranges in the documentation.</div>
+                    ${warningIcon}
+                    <div><strong>DNSSEC Warning:</strong> If a DS record for your domain is published at your registrar, handle DNSSEC <strong>before converting</strong>. Remove the DS record at the registrar first and wait at least 24 hours (or the DS record's TTL, if longer) before converting. Only then turn off signing at your current provider: turning off signing while the DS record is still published makes validating resolvers return SERVFAIL for your domain. To keep DNSSEC active throughout, use <a href="https://developers.cloudflare.com/dns/dnssec/dnssec-active-migration/" target="_blank" rel="noopener">multi-signer DNSSEC</a> instead (advanced).</div>
                 </div>
-            `;
-        }
-        return '';
+            `,
+            'convert-full': `
+                <div class="alert alert-warning">
+                    ${warningIcon}
+                    <div><strong>Timing:</strong> Converting replaces the per-hostname Universal SSL certificates with a single wildcard Universal certificate. If no Advanced or custom certificate covers your hostnames, update nameservers <strong>within 72 hours</strong> of converting. Finish the DNSSEC and TTL waits before you convert, not after.</div>
+                </div>
+                <div class="alert alert-info" style="margin-top: 1rem;">
+                    ${infoIcon}
+                    <div><strong>Best Practice:</strong> Set your DNS records to <strong>DNS-only (gray cloud)</strong> for the cutover, so the domain keeps working exactly as before while DNS moves to Cloudflare. Enable the proxy in <em>Enable Proxied (Orange Cloud) Status</em> once the zone and your edge certificate are Active. If you import your old provider's zone file, skip any CNAME records that point to <code>*.cdn.cloudflare.net</code>.</div>
+                </div>
+            `,
+            'change-nameservers': `
+                <div class="alert alert-warning">
+                    ${warningIcon}
+                    <div><strong>Traffic Impact:</strong> Changing nameservers at your registrar moves DNS for your <strong>whole domain</strong> to Cloudflare, so check every record first. <strong>Replace</strong> the old nameservers; do not add Cloudflare's next to them. If you prepared properly (DNSSEC handled, TTLs lowered, all records in place), resolvers move over as their cached delegation expires and both providers return working answers in the meantime. While records remain DNS-only (gray cloud), Cloudflare does not present its edge certificate: your origin serves its own TLS certificate.</div>
+                </div>
+            `,
+            'enable-proxy': `
+                <div class="alert alert-warning">
+                    ${warningIcon}
+                    <div><strong>Critical:</strong> Before enabling the proxy, make sure your origin firewall allows <a href="https://developers.cloudflare.com/fundamentals/concepts/cloudflare-ip-addresses/" target="_blank" rel="noopener">Cloudflare IP ranges</a>. Blocking them causes 521/522 errors as soon as you switch to orange cloud. An IP allowlist only proves that traffic came from Cloudflare, not from <em>your</em> zone: add origin authentication (Cloudflare Tunnel, or Authenticated Origin Pulls with your own certificate) to stop bypass through other Cloudflare accounts.</div>
+                </div>
+            `,
+        };
+
+        return warnings[stepId] || '';
     }
 
     /**
@@ -662,7 +662,7 @@ class MigrationGuide {
 
         // Zero-Downtime Migration Guide command examples
         if (this.guideSlug === 'zero-downtime-migration') {
-            return this.getMigrationCommandExample(this.currentStepIndex);
+            return this.getMigrationCommandExample(step.id);
         }
 
         // Default: no command examples for unknown guides
@@ -951,40 +951,78 @@ warp-cli get-device-posture
     }
 
     /**
-     * Zero-Downtime Migration guide specific command examples
+     * Zero-Downtime Migration guide specific command examples (keyed by step id)
      */
-    getMigrationCommandExample(stepIndex) {
-        if (stepIndex === 2) {
-            return `
+    getMigrationCommandExample(stepId) {
+        const commands = {
+            'verify-ownership': `
                 <div class="command-block">
-                    <code># Verify TXT record has been set at your authoritative DNS provider
+                    <code># Verify the TXT record is served by your authoritative DNS provider
 dig TXT +short cloudflare-verify.yourdomain.com
 
 # Expected output: the verification token provided by Cloudflare
 # Example: "723047471-2..."</code>
                 </div>
-            `;
-        } else if (stepIndex === 7) {
-            return `
+            `,
+            'local-testing': `
                 <div class="command-block">
-                    <code># Important: DNS record must exist in your Cloudflare zone for this to work
-# Retrieve Cloudflare Anycast IPs for your proxied hostname
-dig +short yourdomain.com.cdn.cloudflare.net
+                    <code># Important: the DNS record must exist in your Cloudflare zone for this to work
+# Retrieve Cloudflare anycast IPs for your proxied hostname
+dig +short www.yourdomain.com.cdn.cloudflare.net
 
-# The .cdn.cloudflare.net suffix only returns IPs if:
+# The .cdn.cloudflare.net name only returns IPs if:
 # 1. Zone is Active (TXT verification completed)
 # 2. DNS record exists in Cloudflare
 # 3. Record has proxy enabled (orange cloud)
 
-# Example: Add to /etc/hosts (macOS/Linux)
+# Option A: test a single request without editing any files
+curl -svo /dev/null --resolve www.yourdomain.com:443:104.21.XX.XXX https://www.yourdomain.com/
+# Check the certificate issuer and the cf-ray / cf-cache-status headers in the output
+
+# Option B: add to /etc/hosts (macOS/Linux) to test in a browser
 104.21.XX.XXX yourdomain.com
 104.21.XX.XXX www.yourdomain.com
 
 # Windows: C:\\Windows\\System32\\drivers\\etc\\hosts</code>
                 </div>
-            `;
-        }
-        return '';
+            `,
+            'handle-dnssec': `
+                <div class="command-block">
+                    <code># Is DNSSEC active? Look for a DS record in the parent zone
+dig DS yourdomain.com +noall +answer
+
+# No output     = no DS record, DNSSEC is not active (continue to the next step)
+# DS record(s)  = DNSSEC is active; the second column is the TTL in seconds
+# After removing the DS at your registrar, wait at least that TTL (and 24 hours)
+# before converting, then re-run this command to confirm it is gone</code>
+                </div>
+            `,
+            'change-nameservers': `
+                <div class="command-block">
+                    <code># Confirm the delegation now lists only the Cloudflare nameservers
+dig NS yourdomain.com @1.1.1.1 +short
+dig NS yourdomain.com @8.8.8.8 +short
+
+# Follow the delegation from the root (shows what the parent zone publishes)
+dig yourdomain.com +trace
+
+# Registrar view of the nameservers
+whois yourdomain.com | grep -i "name server"</code>
+                </div>
+            `,
+            'enable-proxy': `
+                <div class="command-block">
+                    <code># Proxied hostnames should resolve to Cloudflare IPs, not your origin
+dig +short yourdomain.com
+
+# Confirm requests pass through Cloudflare
+curl -sI https://yourdomain.com | grep -i "cf-ray"
+# Expected output: cf-ray: xxxxxxxx-XXX (shows Cloudflare PoP)</code>
+                </div>
+            `,
+        };
+
+        return commands[stepId] || '';
     }
 
     formatDocUrl(url) {

@@ -19,7 +19,7 @@ export const GUIDE_CATEGORIES: GuideCategory[] = [
                 category: 'application-services',
                 status: 'available',
                 icon: 'arrow-right-circle',
-                estimatedDuration: '2-4 hours',
+                estimatedDuration: '4-10 hours (over 1-3 days)',
                 tags: ['dns', 'migration', 'ssl', 'proxy'],
                 version: '2026.2',
             },
