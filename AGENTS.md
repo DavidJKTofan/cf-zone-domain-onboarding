@@ -1,0 +1,321 @@
+# AGENTS.md
+
+Guidance for AI coding agents and people working on this repository. Read this before changing code.
+
+## What this is
+
+**Cloudflare Onboarding Guides**: step-by-step checklists for onboarding to Cloudflare. The current guides are zero-downtime DNS migration, Cloudflare for SaaS custom hostnames, and SASE (a draft). Production: <https://onboarding.automatic-demo.com>. Unofficial; not endorsed by Cloudflare.
+
+**Audience:** DNS and web administrators who are short on time. Keep copy direct: what to do, in what order, how to verify it, and which official doc backs each step.
+
+**Stack:** one Cloudflare Worker (TypeScript) plus static assets, with no framework and no frontend build step. It is built and deployed with the **`cf` CLI**, not Wrangler.
+
+## Commands
+
+| Task | Command |
+| --- | --- |
+| Install | `npm install` |
+| Local dev (port 8787) | `npm run dev` (`cf dev`) |
+| Regenerate binding types | `npm run types` (`cf workers types` writes `.cloudflare/types/index.d.ts`) |
+| Type check | `npm run typecheck` |
+| Tests (run inside workerd) | `npm test` |
+| Everything before a deploy | `npm run check` (typecheck, tests, and `cf deploy --dry-run`) |
+| Deploy | `CLOUDFLARE_ACCOUNT_ID=<ENT account ID> npx cf deploy`; ask the maintainer first. Production lives in the account that owns the `automatic-demo.com` zone. The maintainer's checkout is bound to the `onboarding-ent` sign-in profile (`cf auth activate`), but that profile reaches several accounts, so always set `CLOUDFLARE_ACCOUNT_ID`. Without it, the deploy can upload to the wrong account and then fail to attach the domain. |
+
+- **Node:** `cf` needs Node 26.12 or later.
+- **Wrangler:** it stays a devDependency because `cf` uses it as the bundler (4.163 or later required).
+- **Install scripts:** npm blocks the install scripts of `workerd`, `esbuild` and similar packages; `cf dev` and the tests work without them.
+
+## Configuration
+
+| File | Holds |
+| --- | --- |
+| `cloudflare.config.ts` | The Worker: name, entrypoint, compatibility date and flags, custom domain, assets routing, observability, bindings (`env.ASSETS`). Uses camelCase keys. |
+| `wrangler.config.ts` | Build and dev settings for the bundler: `assetsDirectory: ./public`, `uploadSourceMaps`, `dev.port`. |
+| `vitest.config.ts` | `cloudflareTest({ config: true })`, which reads `cloudflare.config.ts`. It also sets `miniflare.assets.directory`, because the plugin does not read `wrangler.config.ts` and would otherwise drop the `ASSETS` binding. |
+| `public/_headers` | Security headers, the CSP and caching rules for static files served without the Worker. |
+
+There is no `wrangler.jsonc` any more. Look up keys in the [Config Explorer](https://developers.cloudflare.com/cf/projects/config-explorer/).
+
+### Routing rule that is easy to break
+
+`assets.notFoundHandling: '404-page'` means that any path with no matching file in `./public` gets `404.html` from the assets layer. **The Worker never sees that request** unless the path is listed in `assets.runWorkerFirst`.
+
+**When you add a route to `src/index.ts`, add its pattern to `runWorkerFirst`**; otherwise it works in no environment and returns the 404 page. The test suite catches this for existing routes.
+
+## Architecture
+
+```
+src/
+  index.ts              Thin router; try/catch with a structured JSON error log
+  http.ts               Shared headers (CSP, CORS, Content-Signal), json(), markdown(), Accept parsing, escapeHtml()
+  types.ts              Content model: MigrationStep, Checkpoint, StepAlert, StepCommand, FlowNode
+  guides/
+    registry.ts         GUIDE_CATEGORIES (metadata plus steps), listPublicGuides(), getGuideBySlug()
+    types.ts            GuideMetadata, GuideDefinition
+    <category>/<slug>.ts  Step data, one file per guide
+  render/markdown.ts    Guide, index, llms.txt and llms-full.txt as Markdown
+  routes/
+    pages.ts            "/" and "/guide/:slug": the HTML shell plus HTMLRewriter, or Markdown; 404s
+    api.ts              /api/* JSON (GET and HEAD only)
+    discovery.ts        robots, sitemap, llms, and the /.well-known/* agent documents
+  mcp.ts                Stateless read-only MCP server (createMcpHandler + McpServer)
+  openapi.ts            Hand-written OpenAPI 3.1 document
+  agent-skill.ts        SKILL.md text
+public/
+  index.html, guide.html, 404.html, docs/api.html   Static HTML shells
+  styles.css            The only stylesheet
+  js/theme.js           Synchronous theme init and toggle (loaded in <head>)
+  js/guide.js           Guide UI (ES module): renders steps from /api/steps/:slug
+  js/webmcp.js          WebMCP tools, registered only when the browser supports them
+  img/, terraform/      Step screenshots and downloadable Terraform files
+test/                   Vitest in workerd: API, pages, discovery, MCP, content checks
+```
+
+Request order in `src/index.ts`:
+
+1. `/mcp`
+2. CORS preflight
+3. `/api/*`
+4. 405 for any method other than GET or HEAD
+5. Discovery documents
+6. `/` and `/index.md`
+7. `/guide/:slug[.md]`
+8. Everything else goes to `env.ASSETS`
+
+## Content model: one source, four surfaces
+
+`src/guides/**` is the **only** place guide content lives. Four surfaces read from it:
+
+- the HTML UI
+- the JSON API
+- Markdown (`.md` URLs, `Accept: text/markdown`, `llms-full.txt`)
+- the MCP tools
+
+Never hard-code guide text in `public/`.
+
+### Adding a guide (two edits)
+
+1. Create `src/guides/<category>/<slug>.ts` exporting a `GuideStep[]`.
+2. Add a `GuideDefinition` to `GUIDE_CATEGORIES` in `src/guides/registry.ts`:
+   - `slug`, `title`, `subtitle`, `intro`, `pageTitle`, `description`
+   - `estimatedDuration`, `version`, `tags`
+   - `status: 'available'` and `steps`
+
+Every surface picks the guide up automatically. Add `draft: true` to keep it reachable by URL while leaving it out of the sitemap, `llms.txt`, the landing page and MCP `list_guides`. Drafts are sent with `noindex`.
+
+### Step fields
+
+| Field | Notes |
+| --- | --- |
+| `id` | Unique within the guide; the tests enforce this. |
+| `checkpoints[]` | Each needs `id`, `label`, `optional` and `completed: false`. Every step needs at least one checkpoint. Required checkpoints gate the Next button. |
+| `alerts[]` | `{ type: 'info' \| 'warning', title, body }`. `body` uses an inline-Markdown subset only: `**bold**`, `*italic*`, `` `code` ``, `[text](https://…)` and line breaks. **No raw HTML.** Placeholders like `<hostname>` must sit inside code spans. Links must be https (the tests enforce this). |
+| `commands[]` | `{ title?, language: 'bash' \| 'text', code }`. `code` is plain text and is escaped on output. |
+| `flow[]` | Request-flow chips: `{ label, role, note? }`. |
+| `documentation[]` | Official https doc URLs. |
+| `dashboardLink`, `images[]`, `terraformFiles[]` | Image and Terraform paths must exist under `public/` (the tests check this). |
+| `countsTowardProgress: false` | For wholly optional steps. |
+
+### Progress and saved state
+
+Progress is stored in each visitor's browser (`localStorage`) under `cf-guide-state-<slug>`, and checkpoints are keyed by position (`stepIndex-checkpointIndex`). If you reorder, insert or remove steps or checkpoints in a published guide, bump that guide's entry in `STATE_VERSIONS` in `public/js/guide.js`, so returning visitors start fresh instead of seeing the wrong boxes checked.
+
+## Surfaces and endpoints
+
+| Path | What |
+| --- | --- |
+| `/`, `/guide/:slug` | HTML. `Accept: text/markdown` returns Markdown instead. The response carries `Vary: Accept` and a `Link` header pointing to the discovery documents. |
+| `/guide/:slug.md`, `/index.md` | Always Markdown. Sends `x-markdown-tokens` and `Content-Signal: search=yes, ai-input=yes, ai-train=no`. |
+| `/api/guides`, `/api/guides/:slug`, `/api/steps/:slug`, `/api/documentation`, `/api/health` | JSON with CORS `*`. `/api/openapi.json` describes them. |
+| `/mcp` | Stateless MCP over Streamable HTTP (POST). Tools: `list_guides`, `get_guide`, `get_step`, `search_guides`. |
+| `/docs/api` | Human-readable reference (static `public/docs/api.html`). |
+| `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/llms-full.txt` | Generated by the Worker. |
+| `/.well-known/api-catalog` | RFC 9727 linkset (`application/linkset+json`). |
+| `/.well-known/mcp/server-card.json` (also `/.well-known/mcp-server-card`, `/mcp/server-card`) | MCP Server Card. |
+| `/.well-known/agent-skills/index.json` and `…/cloudflare-onboarding-guides/SKILL.md` | Agent Skills discovery. The digest is computed at runtime from the served bytes. |
+| `/.well-known/ai-catalog.json` | Agentic Resource Discovery (ARD) catalog. |
+
+## Local development and troubleshooting
+
+- `npm run dev` serves on <http://localhost:8787>. In Claude Code's desktop app, the `cf-dev` preview in `.claude/launch.json` (local file) runs the same command in the browser pane.
+- **Local Explorer:** <http://localhost:8787/cdn-cgi/local/explorer> inspects local bindings and resources. See the [Local Explorer docs](https://developers.cloudflare.com/workers/local-development/local-explorer/).
+- **Dev host quirk:** in `cf dev`, `request.url` uses the custom domain over http (`http://onboarding.automatic-demo.com`). Absolute URLs in Markdown, the sitemap and the discovery documents therefore show that origin locally. Production serves https. Don't "fix" this in code.
+- **Stale assets in the browser:** ES modules and CSS can stay cached across in-page navigations. After editing `public/`, reload the page (not only change the hash) before judging a change.
+- **Test the MCP server:** `npx @modelcontextprotocol/inspector@latest`, then connect to `http://localhost:8787/mcp` (Streamable HTTP). Or use curl:
+  ```bash
+  curl -s localhost:8787/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+  ```
+- **Production logs:** observability is on (logs 100%, traces 1%). Use the Workers dashboard or `cf` to tail logs.
+
+## Rules for changes
+
+**Security**
+- **Strict CSP:** no inline `<script>`, `<style>`, `style="…"` attributes or `on*=` handlers, anywhere. Add CSS to `styles.css` and JS to `public/js/*.js`; use `data-action` attributes and event delegation. Setting `element.style.x` from JS is fine.
+- **Escape everything you render.** Server side: `escapeHtml()` in `src/http.ts`, and HTMLRewriter `setInnerContent()` (which escapes by default). Client side: `esc()` and `safeHref()` in `guide.js`, and `inlineMd()` for alert bodies. Never feed API data to `innerHTML` unescaped.
+- **MCP stays read-only and unauthenticated.** It sets `allowedOriginHostnames: '*'`, so web-based clients such as the Workers AI Playground can connect; the wrapper's default rejects their `Origin` with 403. That is safe only because there is no auth, no cookies and no private data. If a tool that writes data or uses private data is ever added, add authentication first ([Remote MCP authorization](https://developers.cloudflare.com/agents/model-context-protocol/guides/remote-mcp-server/)) and remove that option.
+- **Dependencies:** keep runtime dependencies minimal: `agents`, `@modelcontextprotocol/server` and `zod`. Pin `@modelcontextprotocol/server` to the exact version that the installed `agents` release lists as its peer (currently `2.4.0`). Run `npm audit` after upgrades.
+- **Secrets:** none are needed today. If one is, use `cf` secrets and never commit `.dev.vars` or `.env`.
+
+**Correctness**
+- **Routes:** a new Worker route needs an entry in `runWorkerFirst`; see [the routing rule](#routing-rule-that-is-easy-to-break).
+- **Compatibility date:** bump it periodically in `cloudflare.config.ts` and run `npm run check`.
+- **Generated types:** after changing bindings, run `npm run types`. `.cloudflare/` is gitignored.
+- **Tests:** add one when you add a route, a discovery document or a content rule.
+
+**Content and markup**
+- **Third-party links open in a new tab.** Static HTML uses `target="_blank" rel="noopener"` plus `<span class="sr-only"> (opens in a new tab)</span>` inside the link. In `guide.js`, use `extLink()`, which does the same. Links within this site open in the same tab.
+- **The disclaimer appears in five places; keep them in sync:**
+  - the footers of `index.html`, `guide.html`, `docs/api.html` and `404.html`
+  - `DISCLAIMER_MD` in `src/render/markdown.ts`, which ends every guide's Markdown and the Markdown home page
+  - the Disclaimer section of `README.md`
+
+  It must say that the guides are unofficial, may be out of date, and must be verified against the official docs, and that users are responsible for their own changes.
+
+### Workers best practices applied
+
+Reference: [Workers best practices](https://developers.cloudflare.com/workers/best-practices/).
+
+- [x] Current compatibility date and `nodejs_compat`
+- [x] Static assets served without invoking the Worker; Worker-first only for listed routes
+- [x] No global mutable request state (the MCP server is built per request)
+- [x] Structured JSON error logging, observability enabled, source maps uploaded
+- [x] Bindings typed from generated types, not hand-written interfaces
+- [x] Tests run in workerd with the real config (`@cloudflare/vitest-plugin`)
+- [x] Security headers on every HTML response; CORS only on API and discovery responses
+
+## Frontend design system
+
+- **Tokens:** `public/styles.css` uses `@layer reset, tokens, base, layout, components, utilities`. Colors are `light-dark()` tokens. `[data-theme="light"|"dark"]` overrides the system preference, cycled by the header toggle and stored in `localStorage.theme`.
+- **Accent:** Cloudflare orange `#f6821f`. Use it for filled buttons, with `--on-accent` (near-black) text. For links and orange text, use `--accent-text`, never `--accent`: plain `--accent` on white fails contrast.
+- **Contrast:** every text/background token pair is at least 4.5:1 in both themes (most are 7:1 or higher). Re-check with a contrast tool if you change tokens.
+- **Breakpoints:**
+  - below 640px: phone
+  - 1024px and up: sidebar with the step nav, plus the content column
+  - 1600px and up: docs move to a right rail
+  - 1920px and 2560px: the root font size scales to 112.5% and 125%
+- **Overflow:** single-column grids use `grid-template-columns: minmax(0, 1fr)` so long code scrolls inside its box instead of widening the page. Keep that when adding grids.
+- **Accessibility:**
+  - one `<h1>` per page, a skip link and landmarks
+  - real `<button>`, `<a>` and `<input type="checkbox">` with `<label>`
+  - native `<dialog>` with `showModal()`
+  - focus moves to the step heading on navigation
+  - visible `:focus-visible` rings
+  - a polite live region for progress and copy feedback
+  - honors `prefers-reduced-motion`
+  - targets at least 24px
+- **Check before shipping:** test at 375, 768, 1440 and 2560 widths in light and dark, keyboard only, with zero console errors.
+
+## Agent readiness
+
+The scanner is [isitagentready.com](https://isitagentready.com/). Re-run it after deploys:
+
+```bash
+curl -s -X POST https://isitagentready.com/api/scan -H 'Content-Type: application/json' -d '{"url":"https://onboarding.automatic-demo.com/guide/zero-downtime-migration"}'
+```
+
+| Check | How it's met |
+| --- | --- |
+| robots.txt and sitemap | `/robots.txt` and `/sitemap.xml`. The zone's managed robots.txt adds the Content-Signal policy at the edge. |
+| Link headers (RFC 8288) | `Link` header on `/` and the guide pages |
+| Markdown negotiation | `Accept: text/markdown` and `.md` URLs |
+| API catalog (RFC 9727) | `/.well-known/api-catalog` |
+| MCP Server Card | `/.well-known/mcp/server-card.json` |
+| Agent Skills | `/.well-known/agent-skills/index.json` |
+| WebMCP | `public/js/webmcp.js` |
+| ARD | `/.well-known/ai-catalog.json` |
+| DNS-AID | **Manual; see below** |
+
+### Edge security (WAF) for agent endpoints
+
+These rules live in Cloudflare, not in this repo. The account and the `automatic-demo.com` zone run WAF rules built for browsers, which would otherwise block legitimate agents:
+- **Unauthorized Workers:** blocks requests from Workers on other zones, which covers agents hosted on Workers, such as the Workers AI Playground.
+- **Unwanted user agents:** blocks user agents such as `python` and `go-http-client`.
+- **Managed header anomalies:** block requests with a missing User-Agent, Referer or Accept header. A plain `fetch()` from a Worker sends no User-Agent.
+
+Four skip rules exempt the onboarding agent endpoints. All four share the same expression:
+
+| Where | Rule | Skips |
+| --- | --- | --- |
+| Account custom rules (RECOMMENDED Custom Rules) | `ACCOUNT-LEVEL SKIP [APP:onboarding] Public MCP Server (/mcp) & AI Agent Discovery Endpoints (read-only)` | The rest of that ruleset (Worker and user-agent blocks, log rules). The botnet/malware IP, port and sensitive-file blocks run before it. |
+| Zone custom rules | `SKIP [APP:onboarding] Public MCP Server (/mcp) & AI Agent Discovery Endpoints (read-only)` | The rest of the zone custom rules (attack-score block and others). It sits **after** AI Crawl Control, so the AI-training crawler block still applies. |
+| Account managed-rules exceptions | `ACCOUNT-LEVEL SKIP [EXCEPTION] [APP:onboarding] … Header Anomalies (User-Agent, Referer, Accept)` | Only four Cloudflare Managed Ruleset rules: User-Agent missing, User-Agent empty, User-Agent/Referer missing or empty, Accept missing or empty. |
+| Zone managed-rules exceptions | `SKIP [EXCEPTION] [APP:onboarding] … Header Anomalies (User-Agent, Referer, Accept)` | The same four managed rules. |
+
+The shared scope covers only `onboarding.automatic-demo.com` over HTTPS:
+- `POST` and `OPTIONS` on `/mcp`
+- `GET` and `HEAD` on:
+  - `/.well-known/*`, `/api`, `/api/*`, `/terraform/*`
+  - `/llms.txt`, `/llms-full.txt`, `/index.md`
+  - `/mcp/server-card`, `/robots.txt`, `/sitemap.xml`
+  - `/guide/*.md`
+  - `/` and `/guide/*` when the request asks for `text/markdown`
+
+HTML pages are not exempt.
+
+**When you add an agent-facing endpoint, update the expression in all four rules.** Validate each change with `?dry_run=true` on the Rulesets API before you apply it. See [Validate rule changes](https://developers.cloudflare.com/ruleset-engine/rulesets-api/dry-run/). To check a change, look in Security Events for the `[APP:onboarding]` skip entries. A request that is still blocked shows the rule that blocked it there.
+
+**Server Card schema note:** the final SEP-2127 schema (`$schema`, a reverse-DNS `name`, `version`, a `description` of at most 100 characters, `remotes[]`) and what the scanner reads (`serverInfo`, `endpoint`, `capabilities`) currently differ. The card carries both sets of fields. When the spec or scanner settles, drop the extra set.
+
+### DNS-AID records (add by hand; not managed by this repo)
+
+DNS-AID publishes SVCB records under an `_agents` label so agents can find services through DNS. DNSSEC is already active on `automatic-demo.com`, which DNS-AID expects.
+
+The draft is still changing. The scanner's skill gives `_index._agents` and `_a2a._agents` as example names, and this format:
+
+```
+_a2a._agents.example.com. 3600 IN SVCB 1 agent.example.com. alpn="a2a" port=443 mandatory=alpn,port
+```
+
+A starting point for this site follows. It is unverified: check the record names and whether they belong at the zone apex or under the `onboarding` label against the [current draft](https://datatracker.ietf.org/doc/draft-mozleywilliams-dnsop-dnsaid/) and the [scanner skill](https://isitagentready.com/.well-known/agent-skills/dns-aid/SKILL.md), then confirm with the scan above.
+
+```
+_index._agents.automatic-demo.com. 3600 IN SVCB 1 onboarding.automatic-demo.com. alpn="h2,h3" port=443
+_mcp._agents.automatic-demo.com.   3600 IN SVCB 1 onboarding.automatic-demo.com. alpn="h2" port=443
+```
+
+**Adding them in Cloudflare:** go to **DNS** → **Records** → **Add record**, choose type **SVCB**, and enter the name, priority `1`, the target and the parameters. These are new names that carry no proxied records, so Cloudflare serves them as entered. See [SVCB and HTTPS records](https://developers.cloudflare.com/dns/manage-dns-records/reference/dns-record-types/#svcb-and-https). Use experimental `keyNNNNN` parameters only if the draft requires them.
+
+## References
+
+**Cloudflare docs**
+- `cf` CLI:
+  - [Migrate from Wrangler](https://developers.cloudflare.com/cf/wrangler/migrate/)
+  - [Wrangler reference](https://developers.cloudflare.com/cf/wrangler/reference/)
+  - [Projects](https://developers.cloudflare.com/cf/projects/)
+  - [cloudflare.config.ts](https://developers.cloudflare.com/cf/projects/cloudflare-config/)
+  - [Config Explorer](https://developers.cloudflare.com/cf/projects/config-explorer/)
+  - [`cf` for agents](https://developers.cloudflare.com/cf/agents/)
+- Workers:
+  - [Best practices](https://developers.cloudflare.com/workers/best-practices/)
+  - [Static assets](https://developers.cloudflare.com/workers/static-assets/)
+  - [Worker-first routing](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/)
+  - [Custom 404 pages](https://developers.cloudflare.com/workers/static-assets/routing/static-site-generation/)
+  - [`_headers`](https://developers.cloudflare.com/workers/static-assets/headers/)
+  - [HTMLRewriter](https://developers.cloudflare.com/workers/runtime-apis/html-rewriter/)
+  - [Compatibility dates](https://developers.cloudflare.com/workers/configuration/compatibility-dates/)
+  - [Observability](https://developers.cloudflare.com/workers/observability/)
+  - [Vitest integration](https://developers.cloudflare.com/workers/testing/vitest-integration/)
+  - [Local Explorer](https://developers.cloudflare.com/workers/local-development/local-explorer/)
+- MCP and agents:
+  - [Remote MCP server guide](https://developers.cloudflare.com/agents/model-context-protocol/guides/remote-mcp-server/)
+  - [`createMcpHandler` API](https://developers.cloudflare.com/agents/model-context-protocol/apis/handler-api/)
+  - [Migrate to MCP SDK v2](https://developers.cloudflare.com/agents/model-context-protocol/guides/migrate-to-mcp-sdk-v2/)
+  - [Markdown for Agents](https://developers.cloudflare.com/fundamentals/reference/markdown-for-agents/)
+- DNS: [SVCB and HTTPS records](https://developers.cloudflare.com/dns/manage-dns-records/reference/dns-record-types/#svcb-and-https)
+
+**Specs**
+- RFCs:
+  - [RFC 8288 Web Linking](https://www.rfc-editor.org/rfc/rfc8288)
+  - [RFC 9727 api-catalog](https://www.rfc-editor.org/rfc/rfc9727)
+  - [RFC 9264 Linkset](https://www.rfc-editor.org/rfc/rfc9264)
+  - [RFC 9460 SVCB/HTTPS](https://www.rfc-editor.org/rfc/rfc9460)
+- Discovery and agent formats:
+  - [Sitemaps protocol](https://www.sitemaps.org/protocol.html)
+  - [Agent Skills](https://agentskills.io/)
+  - [Agent Skills discovery RFC](https://github.com/cloudflare/agent-skills-discovery-rfc)
+  - [MCP Server Card (PR #2127)](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2127)
+  - [WebMCP](https://webmachinelearning.github.io/webmcp/)
+  - [ARD](https://agenticresourcediscovery.org/)
+  - [DNS-AID draft](https://datatracker.ietf.org/doc/draft-mozleywilliams-dnsop-dnsaid/)
+- Accessibility: [WCAG 2.2](https://www.w3.org/TR/WCAG22/)

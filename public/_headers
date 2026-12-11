@@ -1,0 +1,16 @@
+# Headers for static assets served directly from ./public (the Worker does not run for these).
+# Responses the Worker builds (/, /guide/*, /api/*, discovery files) set headers in src/http.ts.
+# https://developers.cloudflare.com/workers/static-assets/headers/
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Content-Security-Policy: default-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+
+/img/*
+  Cache-Control: public, max-age=604800
+
+/terraform/*
+  Content-Type: text/plain; charset=utf-8
+  Access-Control-Allow-Origin: *

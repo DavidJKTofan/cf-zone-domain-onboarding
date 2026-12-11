@@ -158,6 +158,9 @@ dist
 .yarn/install-state.gz
 .pnp.\*
 
+# Cloudflare CLI (cf) build output and generated types
+.cloudflare/
+
 # wrangler project
 
 .dev.vars*
@@ -170,3 +173,4 @@ public/img/.DS_Store
 .DS_Store
 /cf-dev-docs
 /.claude
+/delete_later

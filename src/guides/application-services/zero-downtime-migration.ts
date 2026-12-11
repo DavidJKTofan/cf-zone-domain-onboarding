@@ -1,17 +1,17 @@
 // src/guides/application-services/zero-downtime-migration.ts
 
-import type { MigrationStep } from '../../types';
+import type { GuideStep } from '../../types';
 
 /**
  * Migration steps for zero-downtime Cloudflare domain migration
  * using Partial (CNAME) Setup transitioning to Full Setup.
  *
- * Step-specific alerts and command examples live in public/scripts.js
- * (getMigrationWarning / getMigrationCommandExample) and are keyed by step `id`.
- * Saved progress is keyed by array position: if you reorder steps or checkpoints,
- * bump this guide's entry in STATE_VERSIONS in public/scripts.js.
+ * Everything about a step (alerts, commands, images, Terraform files) lives here and
+ * feeds the HTML UI, JSON API, Markdown and MCP server. See AGENTS.md.
+ * Saved browser progress is keyed by array position: if you reorder steps or
+ * checkpoints, bump this guide's entry in STATE_VERSIONS in public/js/guide.js.
  */
-export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
+export const ZERO_DOWNTIME_MIGRATION_STEPS: GuideStep[] = [
     {
         id: 'preparation',
         title: 'Migration Preparation & Rollback Strategy',
@@ -74,6 +74,13 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://dash.cloudflare.com/?to=/:account/:zone',
         phase: 1,
         phaseTitle: 'Partial Setup (Testing)',
+        alerts: [
+            {
+                type: 'info',
+                title: 'Zero Downtime',
+                body: 'Converting to Partial (CNAME) Setup does **not** affect your live traffic. Your domain keeps resolving through your current DNS provider while you configure and test Cloudflare. Traffic only reaches Cloudflare for hostnames you explicitly point at it: your own hosts-file overrides during testing, and later the nameserver change.',
+            },
+        ],
     },
     {
         id: 'verify-ownership',
@@ -94,6 +101,16 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         images: ['/img/application-services/step-3-verify-ownership.png'],
         phase: 1,
         phaseTitle: 'Partial Setup (Testing)',
+        commands: [
+            {
+                language: 'bash',
+                code: `# Verify the TXT record is served by your authoritative DNS provider
+dig TXT +short cloudflare-verify.yourdomain.com
+
+# Expected output: the verification token provided by Cloudflare
+# Example: "723047471-2..."`,
+            },
+        ],
     },
     {
         id: 'configure-ssl',
@@ -195,6 +212,36 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         ],
         phase: 1,
         phaseTitle: 'Partial Setup (Testing)',
+        alerts: [
+            {
+                type: 'warning',
+                title: 'Prerequisites',
+                body: 'The zone must be Active (TXT verification from *Verify Domain Ownership* completed) and the record must be proxied (orange cloud) in Cloudflare. Otherwise the `.cdn.cloudflare.net` lookup will not return Cloudflare anycast IPs.',
+            },
+        ],
+        commands: [
+            {
+                language: 'bash',
+                code: `# Important: the DNS record must exist in your Cloudflare zone for this to work
+# Retrieve Cloudflare anycast IPs for your proxied hostname
+dig +short www.yourdomain.com.cdn.cloudflare.net
+
+# The .cdn.cloudflare.net name only returns IPs if:
+# 1. Zone is Active (TXT verification completed)
+# 2. DNS record exists in Cloudflare
+# 3. Record has proxy enabled (orange cloud)
+
+# Option A: test a single request without editing any files
+curl -svo /dev/null --resolve www.yourdomain.com:443:104.21.XX.XXX https://www.yourdomain.com/
+# Check the certificate issuer and the cf-ray / cf-cache-status headers in the output
+
+# Option B: add to /etc/hosts (macOS/Linux) to test in a browser
+104.21.XX.XXX yourdomain.com
+104.21.XX.XXX www.yourdomain.com
+
+# Windows: C:\\Windows\\System32\\drivers\\etc\\hosts`,
+            },
+        ],
     },
     {
         id: 'iterate-config',
@@ -237,6 +284,25 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         ],
         phase: 2,
         phaseTitle: 'Full Setup Migration (Live)',
+        alerts: [
+            {
+                type: 'warning',
+                title: 'DNSSEC Warning',
+                body: 'If a DS record for your domain is published at your registrar, handle DNSSEC **before converting**. Remove the DS record at the registrar first and wait at least 24 hours (or the DS record\'s TTL, if longer) before converting. Only then turn off signing at your current provider: turning off signing while the DS record is still published makes validating resolvers return SERVFAIL for your domain. To keep DNSSEC active throughout, use [multi-signer DNSSEC](https://developers.cloudflare.com/dns/dnssec/dnssec-active-migration/) instead (advanced).',
+            },
+        ],
+        commands: [
+            {
+                language: 'bash',
+                code: `# Is DNSSEC active? Look for a DS record in the parent zone
+dig DS yourdomain.com +noall +answer
+
+# No output     = no DS record, DNSSEC is not active (continue to the next step)
+# DS record(s)  = DNSSEC is active; the second column is the TTL in seconds
+# After removing the DS at your registrar, wait at least that TTL (and 24 hours)
+# before converting, then re-run this command to confirm it is gone`,
+            },
+        ],
     },
     {
         id: 'lower-ttl',
@@ -278,6 +344,18 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://dash.cloudflare.com/?to=/:account/:zone/dns/settings',
         phase: 2,
         phaseTitle: 'Full Setup Migration (Live)',
+        alerts: [
+            {
+                type: 'warning',
+                title: 'Timing',
+                body: 'Converting replaces the per-hostname Universal SSL certificates with a single wildcard Universal certificate. If no Advanced or custom certificate covers your hostnames, update nameservers **within 72 hours** of converting. Finish the DNSSEC and TTL waits before you convert, not after.',
+            },
+            {
+                type: 'info',
+                title: 'Best Practice',
+                body: 'Set your DNS records to **DNS-only (gray cloud)** for the cutover, so the domain keeps working exactly as before while DNS moves to Cloudflare. Enable the proxy in *Enable Proxied (Orange Cloud) Status* once the zone and your edge certificate are Active. If you import your old provider\'s zone file, skip any CNAME records that point to `*.cdn.cloudflare.net`.',
+            },
+        ],
     },
     {
         id: 'change-nameservers',
@@ -299,6 +377,27 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         ],
         phase: 2,
         phaseTitle: 'Full Setup Migration (Live)',
+        alerts: [
+            {
+                type: 'warning',
+                title: 'Traffic Impact',
+                body: 'Changing nameservers at your registrar moves DNS for your **whole domain** to Cloudflare, so check every record first. **Replace** the old nameservers; do not add Cloudflare\'s next to them. If you prepared properly (DNSSEC handled, TTLs lowered, all records in place), resolvers move over as their cached delegation expires and both providers return working answers in the meantime. While records remain DNS-only (gray cloud), Cloudflare does not present its edge certificate: your origin serves its own TLS certificate.',
+            },
+        ],
+        commands: [
+            {
+                language: 'bash',
+                code: `# Confirm the delegation now lists only the Cloudflare nameservers
+dig NS yourdomain.com @1.1.1.1 +short
+dig NS yourdomain.com @8.8.8.8 +short
+
+# Follow the delegation from the root (shows what the parent zone publishes)
+dig yourdomain.com +trace
+
+# Registrar view of the nameservers
+whois yourdomain.com | grep -i "name server"`,
+            },
+        ],
     },
     {
         id: 'enable-proxy',
@@ -322,6 +421,24 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://dash.cloudflare.com/?to=/:account/:zone/dns',
         phase: 3,
         phaseTitle: 'Enable Proxy & Automation',
+        alerts: [
+            {
+                type: 'warning',
+                title: 'Critical',
+                body: 'Before enabling the proxy, make sure your origin firewall allows [Cloudflare IP ranges](https://developers.cloudflare.com/fundamentals/concepts/cloudflare-ip-addresses/). Blocking them causes 521/522 errors as soon as you switch to orange cloud. An IP allowlist only proves that traffic came from Cloudflare, not from *your* zone: add origin authentication (Cloudflare Tunnel, or Authenticated Origin Pulls with your own certificate) to stop bypass through other Cloudflare accounts.',
+            },
+        ],
+        commands: [
+            {
+                language: 'bash',
+                code: `# Proxied hostnames should resolve to Cloudflare IPs, not your origin
+dig +short yourdomain.com
+
+# Confirm requests pass through Cloudflare
+curl -sI https://yourdomain.com | grep -i "cf-ray"
+# Expected output: cf-ray: xxxxxxxx-XXX (shows Cloudflare PoP)`,
+            },
+        ],
     },
     {
         id: 'security-cleanup',
@@ -397,17 +514,6 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: Omit<MigrationStep, 'status'>[] = [
         ],
         phase: 3,
         phaseTitle: 'Enable Proxy & Automation',
+        countsTowardProgress: false,
     },
 ];
-
-export const GUIDE_METADATA = {
-    id: 'zero-downtime-migration',
-    slug: 'zero-downtime-migration',
-    title: 'Zero-Downtime Domain Migration',
-    shortTitle: 'Domain Migration',
-    description: 'Migrate your domain to Cloudflare with zero downtime using Partial (CNAME) Setup transitioning to Full Setup.',
-    category: 'application-services' as const,
-    status: 'available' as const,
-    estimatedDuration: '4-10 hours (over 1-3 days)',
-    version: '1.1.0',
-};

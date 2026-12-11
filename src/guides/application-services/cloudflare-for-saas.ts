@@ -1,12 +1,12 @@
 // src/guides/application-services/cloudflare-for-saas.ts
 
-import type { MigrationStep } from '../../types';
+import type { GuideStep } from '../../types';
 
 /**
  * Onboarding steps for Cloudflare for SaaS and Custom Hostnames
  * Extend security and performance benefits to customers via their own custom or vanity domains
  */
-export const CLOUDFLARE_FOR_SAAS_STEPS: Omit<MigrationStep, 'status'>[] = [
+export const CLOUDFLARE_FOR_SAAS_STEPS: GuideStep[] = [
     // Phase 1: Test with Dashboard UI
     {
         id: 'enable-saas',
@@ -28,6 +28,16 @@ export const CLOUDFLARE_FOR_SAAS_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://dash.cloudflare.com/?to=/:account/:zone/ssl-tls/custom-hostnames',
         phase: 1,
         phaseTitle: 'Test with Dashboard UI',
+        alerts: [
+            {
+                type: 'info',
+                title: 'Guide Terminology',
+                body: `Throughout this guide, we use the following example hostnames:
+\`saas.customer.com\` = **Custom Hostname** (your customer's vanity domain pointing to your SaaS platform)
+\`*.customers.example.com\` = **CNAME Target** (wildcard DNS record; customers point to e.g., \`customer1.customers.example.com\`)
+\`fallback.example.com\` = **Fallback Origin** (where Cloudflare routes custom hostname traffic by default)`,
+            },
+        ],
     },
     {
         id: 'create-fallback-origin',
@@ -51,6 +61,18 @@ export const CLOUDFLARE_FOR_SAAS_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://dash.cloudflare.com/?to=/:account/:zone/ssl-tls/custom-hostnames',
         phase: 1,
         phaseTitle: 'Test with Dashboard UI',
+        alerts: [
+            {
+                type: 'warning',
+                title: 'Important',
+                body: 'The fallback origin must be a proxied (orange cloud) DNS record and cannot be the zone apex (root domain). Use a subdomain like `fallback.example.com`.',
+            },
+            {
+                type: 'info',
+                title: 'Workers as Fallback Origin',
+                body: 'You can use a Cloudflare Worker as your fallback origin instead of a traditional server. Create an originless DNS record (e.g., `AAAA 100::`), then configure a Worker route (`*/*`) to capture all traffic including custom hostname requests. The Worker can access the custom hostname via `request.headers.get(\'host\')`. [Learn more](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/start/advanced-settings/worker-as-origin/)',
+            },
+        ],
     },
     {
         id: 'create-cname-target',
@@ -94,6 +116,13 @@ export const CLOUDFLARE_FOR_SAAS_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://dash.cloudflare.com/?to=/:account/:zone/ssl-tls/custom-hostnames',
         phase: 1,
         phaseTitle: 'Test with Dashboard UI',
+        alerts: [
+            {
+                type: 'info',
+                title: 'Orange-to-Orange (O2O)',
+                body: 'If your customer also uses Cloudflare for their zone, they can create a **proxied CNAME record** pointing to your CNAME target, enabling O2O. Traffic flows through both zones: customer zone settings apply first, then your SaaS zone settings. O2O requires: (1) zones in different Cloudflare accounts, (2) CNAME-based setup (not apex A records), and (3) an active custom hostname. [Learn more about O2O](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/saas-customers/how-it-works/)',
+            },
+        ],
     },
     {
         id: 'complete-validation',
@@ -116,6 +145,13 @@ export const CLOUDFLARE_FOR_SAAS_STEPS: Omit<MigrationStep, 'status'>[] = [
         images: ['/img/application-services/cloudflare-for-saas/step-5-custom-hostname-validation-records.png'],
         phase: 1,
         phaseTitle: 'Test with Dashboard UI',
+        alerts: [
+            {
+                type: 'info',
+                title: 'Validation Methods',
+                body: 'TXT validation is recommended for pre-validation before DNS cutover. HTTP validation requires the customer\'s CNAME to already point to your fallback origin. It is highly recommended to set up Delegated DCV for automated certificate renewals.',
+            },
+        ],
     },
     {
         id: 'customer-dns-config',
@@ -137,6 +173,40 @@ export const CLOUDFLARE_FOR_SAAS_STEPS: Omit<MigrationStep, 'status'>[] = [
         ],
         phase: 1,
         phaseTitle: 'Test with Dashboard UI',
+        alerts: [
+            {
+                type: 'warning',
+                title: 'Critical',
+                body: 'Ensure both **Certificate status** and **Hostname status** show **Active** before instructing your customer to update their DNS. Premature DNS changes will result in SSL errors.',
+            },
+        ],
+        flow: [
+            { label: 'Visitor', role: 'visitor' },
+            { label: 'saas.customer.com', role: 'custom-hostname', note: "Custom Hostname (customer's vanity domain), CNAME to" },
+            { label: 'customer1.customers.example.com', role: 'cname-target', note: 'CNAME Target (matches *.customers.example.com wildcard), resolves to' },
+            { label: 'fallback.example.com', role: 'fallback-origin', note: 'Fallback Origin (your proxied DNS record), routes to' },
+            { label: 'Origin Server', role: 'origin', note: 'Origin Server (your backend infrastructure)' },
+        ],
+        commands: [
+            {
+                language: 'bash',
+                code: `# Verify customer CNAME is pointing to your CNAME target (wildcard subdomain)
+dig +short CNAME saas.customer.com
+# Expected output: customer1.customers.example.com.
+
+# Verify the CNAME target resolves correctly (matches *.customers.example.com)
+dig +short customer1.customers.example.com
+# Expected output: Cloudflare IP addresses (e.g., 104.21.x.x)
+
+# Check if traffic is flowing through Cloudflare
+curl -sI https://saas.customer.com | grep -i "cf-ray"
+# Expected output: cf-ray: xxxxxxxx-XXX (shows Cloudflare PoP)
+
+# Verify SSL certificate is issued correctly
+curl -sI https://saas.customer.com | grep -i "server"
+# Expected output: server: cloudflare`,
+            },
+        ],
     },
 
     // Phase 2: Production with API/Terraform
@@ -160,6 +230,19 @@ export const CLOUDFLARE_FOR_SAAS_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://dash.cloudflare.com/profile/api-tokens',
         phase: 2,
         phaseTitle: 'Production with API/Terraform',
+        commands: [
+            {
+                language: 'bash',
+                code: `# Set up environment variables for API access
+export CLOUDFLARE_API_TOKEN="your-api-token-here"
+export CLOUDFLARE_ZONE_ID="your-zone-id-here"
+
+# Verify API token permissions
+curl -X GET "https://api.cloudflare.com/client/v4/user/tokens/verify" \\
+    -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \\
+    -H "Content-Type: application/json"`,
+            },
+        ],
     },
     {
         id: 'api-fallback-origin',
@@ -178,6 +261,20 @@ export const CLOUDFLARE_FOR_SAAS_STEPS: Omit<MigrationStep, 'status'>[] = [
         ],
         phase: 2,
         phaseTitle: 'Production with API/Terraform',
+        commands: [
+            {
+                language: 'bash',
+                code: `# Set fallback origin via API
+curl -X PUT "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/custom_hostnames/fallback_origin" \\
+    -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \\
+    -H "Content-Type: application/json" \\
+    --data '{"origin":"fallback.example.com"}'
+
+# Get current fallback origin
+curl -X GET "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/custom_hostnames/fallback_origin" \\
+    -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"`,
+            },
+        ],
     },
     {
         id: 'api-custom-hostnames',
@@ -201,6 +298,33 @@ export const CLOUDFLARE_FOR_SAAS_STEPS: Omit<MigrationStep, 'status'>[] = [
         ],
         phase: 2,
         phaseTitle: 'Production with API/Terraform',
+        commands: [
+            {
+                language: 'bash',
+                code: `# Create a custom hostname
+curl -X POST "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/custom_hostnames" \\
+    -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \\
+    -H "Content-Type: application/json" \\
+    --data '{
+        "hostname": "saas.customer.com",
+        "ssl": {
+            "method": "txt",
+            "type": "dv",
+            "settings": {
+                "min_tls_version": "1.2"
+            }
+        }
+    }'
+
+# List all custom hostnames
+curl -X GET "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/custom_hostnames" \\
+    -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+
+# Get specific custom hostname details
+curl -X GET "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/custom_hostnames/{hostname_id}" \\
+    -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"`,
+            },
+        ],
     },
     {
         id: 'retrieve-validation',
@@ -236,6 +360,23 @@ export const CLOUDFLARE_FOR_SAAS_STEPS: Omit<MigrationStep, 'status'>[] = [
         ],
         phase: 2,
         phaseTitle: 'Production with API/Terraform',
+        commands: [
+            {
+                language: 'bash',
+                code: `# Create custom hostname with custom origin
+curl -X POST "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/custom_hostnames" \\
+    -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \\
+    -H "Content-Type: application/json" \\
+    --data '{
+        "hostname": "premium.customer.com",
+        "ssl": {
+            "method": "txt",
+            "type": "dv"
+        },
+        "custom_origin_server": "premium-origin.example.com"
+    }'`,
+            },
+        ],
     },
     {
         id: 'custom-metadata',
@@ -257,6 +398,36 @@ export const CLOUDFLARE_FOR_SAAS_STEPS: Omit<MigrationStep, 'status'>[] = [
         ],
         phase: 2,
         phaseTitle: 'Production with API/Terraform',
+        alerts: [
+            {
+                type: 'info',
+                title: 'Custom Metadata Best Practices',
+                body: 'Use a flat JSON structure with snake_case keys. Keep schema consistent across all hostnames. Define fallback behavior in Workers for missing metadata. Changes propagate within 30 seconds.',
+            },
+        ],
+        commands: [
+            {
+                language: 'bash',
+                code: `# Add custom metadata to an existing custom hostname
+curl -X PATCH "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/custom_hostnames/$CUSTOM_HOSTNAME_ID" \\
+    -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \\
+    -H "Content-Type: application/json" \\
+    --data '{
+        "custom_metadata": {
+            "customer_id": "12345",
+            "plan_tier": "premium",
+            "security_tag": "high",
+            "redirect_to_https": true
+        }
+    }'
+
+# Access metadata in Cloudflare Workers:
+# const customerId = request.cf.hostMetadata.customer_id;
+
+# Access metadata in WAF rule expressions:
+# lookup_json_string(cf.hostname.metadata, "security_tag") eq "high"`,
+            },
+        ],
     },
 
     // Phase 3: Verification & Production Readiness
@@ -280,6 +451,30 @@ export const CLOUDFLARE_FOR_SAAS_STEPS: Omit<MigrationStep, 'status'>[] = [
         ],
         phase: 3,
         phaseTitle: 'Verification & Production Readiness',
+        alerts: [
+            {
+                type: 'info',
+                title: 'Verification',
+                body: 'A successful custom hostname setup will show the `cf-ray` header in HTTP responses. Use `curl -I https://saas.customer.com` to verify traffic is flowing through Cloudflare.',
+            },
+        ],
+        commands: [
+            {
+                language: 'bash',
+                code: `# Verify custom hostname is working
+curl -I https://saas.customer.com
+
+# Check for cf-ray header (confirms traffic through Cloudflare)
+curl -sI https://saas.customer.com | grep -i "cf-ray"
+
+# Verify SSL certificate
+openssl s_client -connect saas.customer.com:443 -servername saas.customer.com 2>/dev/null | openssl x509 -noout -issuer -dates
+
+# Check hostname status via API
+curl -X GET "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/custom_hostnames?hostname=saas.customer.com" \\
+    -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"`,
+            },
+        ],
     },
     {
         id: 'production-automation',
@@ -332,15 +527,3 @@ export const CLOUDFLARE_FOR_SAAS_STEPS: Omit<MigrationStep, 'status'>[] = [
         phaseTitle: 'Verification & Production Readiness',
     },
 ];
-
-export const GUIDE_METADATA = {
-    id: 'cloudflare-for-saas',
-    slug: 'cloudflare-for-saas',
-    title: 'Cloudflare for SaaS & Custom Hostnames',
-    shortTitle: 'Custom Hostnames',
-    description: 'Extend security and performance benefits to your customers via their own custom or vanity domains.',
-    category: 'application-services' as const,
-    status: 'available' as const,
-    estimatedDuration: '2-4 hours',
-    version: '1.0.0',
-};

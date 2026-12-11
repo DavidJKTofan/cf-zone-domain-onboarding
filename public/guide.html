@@ -1,98 +1,116 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-	<meta charset="UTF-8" />
-	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-	<title id="page-title">Cloudflare Onboarding Guide</title>
-	<meta name="description" id="page-description"
-		content="Interactive onboarding guide for Cloudflare products" />
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<!-- Title, description, canonical and Markdown alternate are set by the Worker (src/routes/pages.ts). -->
+	<title>Cloudflare Onboarding Guide</title>
+	<meta name="description" content="Interactive onboarding guide for Cloudflare products">
+	<meta name="color-scheme" content="light dark">
+	<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+	<meta name="theme-color" content="#16181b" media="(prefers-color-scheme: dark)">
+	<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+	<link rel="icon" href="/favicon.ico" sizes="any">
+	<link rel="ai-catalog" href="/.well-known/ai-catalog.json">
 	<link rel="stylesheet" href="/styles.css">
+	<script src="/js/theme.js"></script>
+	<script type="module" src="/js/guide.js"></script>
+	<script type="module" src="/js/webmcp.js"></script>
 </head>
-
 <body>
-	<header>
-		<div class="container">
-			<div class="header-content">
-				<div class="header-text">
-					<a href="/" class="back-to-home" title="Back to all guides">
-						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-							<line x1="19" y1="12" x2="5" y2="12"></line>
-							<polyline points="12 19 5 12 12 5"></polyline>
-						</svg>
-						<span>All Guides</span>
-					</a>
-					<h1 id="guide-title">Loading...</h1>
-					<p class="header-subtitle" id="guide-subtitle"></p>
-					<span class="version-badge" id="guide-version"></span>
-					<p class="header-description" id="guide-description"></p>
-				</div>
-				<button class="btn-reset-header" onclick="guide.resetMigration()" title="Reset all progress">
-					<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"
-						stroke-width="2">
-						<path stroke-linecap="round" stroke-linejoin="round"
-							d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-					</svg>
-					Reset All
-				</button>
-			</div>
+	<a class="skip-link" href="#step-container">Skip to current step</a>
+
+	<header class="site-header">
+		<div class="container site-header-inner">
+			<a class="brand" href="/" aria-label="Onboarding Guides, home">
+				<img class="brand-logo" src="/favicon.png" alt="" width="36" height="36">
+				<span>Onboarding Guides</span>
+			</a>
+			<nav class="site-nav" aria-label="Site">
+				<a href="/#guides">Guides</a>
+				<a href="/docs/api" class="hide-sm">API &amp; agents</a>
+				<a href="https://github.com/DavidJKTofan/cf-zone-domain-onboarding" class="hide-sm" target="_blank" rel="noopener">GitHub<span class="sr-only"> (opens in a new tab)</span></a>
+			</nav>
+			<button type="button" class="icon-btn theme-toggle" data-theme-toggle data-mode="system" aria-label="Color theme: system">
+				<svg data-icon="system" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+				<svg data-icon="light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+				<svg data-icon="dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+			</button>
 		</div>
 	</header>
 
-	<main>
+	<div class="guide-hero">
 		<div class="container">
-			<div class="progress-bar">
-				<div class="progress-header">
-					<div class="progress-info">
-						<span class="progress-text" id="progress-text">Step 1 of 13</span>
-					</div>
-					<span class="progress-percentage" id="progress-percentage">0%</span>
+			<nav class="breadcrumb" aria-label="Breadcrumb"><a href="/#guides">All guides</a></nav>
+			<div class="guide-hero-grid">
+				<div>
+					<h1 id="guide-title">Onboarding guide</h1>
+					<p class="guide-subtitle" id="guide-subtitle"></p>
+					<p class="guide-intro" id="guide-intro"></p>
+					<ul class="meta-list" id="guide-meta" aria-label="Guide details"></ul>
 				</div>
-				<div class="progress-track">
+				<div class="guide-hero-actions">
+					<span>Also as <a id="guide-md-link" href="/llms.txt">Markdown</a> · <a id="guide-json-link" href="/api/guides">JSON</a></span>
+					<button type="button" class="btn btn-ghost btn-sm" data-action="reset">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+						Reset progress
+					</button>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<main id="main" class="container guide-layout">
+		<aside class="guide-sidebar" aria-label="Guide steps">
+			<details class="step-nav" id="step-nav" open>
+				<summary>Steps <span class="count" id="nav-count"></span></summary>
+				<nav aria-label="Steps"><ol class="step-nav-list" id="step-nav-list"></ol></nav>
+			</details>
+		</aside>
+
+		<div class="guide-main">
+			<div class="progress">
+				<div class="progress-head">
+					<span id="progress-text">Loading…</span>
+					<strong id="progress-percentage">0%</strong>
+				</div>
+				<div class="progress-track" role="progressbar" id="progress-bar" aria-label="Guide progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
 					<div class="progress-fill" id="progress-fill"></div>
 				</div>
 			</div>
 
-			<div class="steps-container">
-				<aside class="steps-sidebar">
-					<nav class="step-nav">
-						<div class="step-nav-header">
-							<h3>Migration Steps</h3>
-						</div>
-						<div class="step-nav-list" id="step-nav-list"></div>
-					</nav>
-				</aside>
+			<article class="step" id="step-container" tabindex="-1">
+				<p class="loading">Loading guide…</p>
+				<noscript>
+					<p class="notice">The interactive checklist needs JavaScript. Read the full guide as <a id="guide-noscript-md" href="/llms.txt">Markdown</a> instead.</p>
+				</noscript>
+			</article>
 
-				<section class="step-content">
-					<div id="step-container"></div>
-				</section>
-			</div>
+			<p class="sr-only" id="live-region" aria-live="polite" aria-atomic="true"></p>
 		</div>
 	</main>
 
-	<footer>
-		<div class="container">
-			<div class="footer-content">
-				<p class="footer-disclaimer">
-					<strong>Disclaimer:</strong> This is an unofficial third-party tool and is NOT associated with or endorsed by Cloudflare, Inc.
-					This tool is provided for educational and informational purposes only.
-					It is the user's responsibility to thoroughly review all configurations, verify DNS records, and validate
-					SSL/TLS certificates before and after migration. Always test in a non-production environment first.
-					The authors assume no liability for any issues arising from the use of this guide.
-				</p>
-				<div class="footer-links">
-					<a href="https://github.com/DavidJKTofan/cf-zone-domain-onboarding" target="_blank" rel="noopener" class="github-link">
-						<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-							<path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/>
-						</svg>
-						View on GitHub
-					</a>
-				</div>
+	<dialog class="file-dialog" id="file-dialog" aria-labelledby="file-dialog-title">
+		<div class="dialog-head">
+			<h2 id="file-dialog-title">file.tf</h2>
+			<button type="button" class="btn btn-secondary btn-sm" data-action="dialog-copy">Copy</button>
+			<a class="btn btn-primary btn-sm" id="file-dialog-download" href="#" download>Download</a>
+			<button type="button" class="icon-btn" data-action="dialog-close" aria-label="Close">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+			</button>
+		</div>
+		<div class="dialog-body"><pre><code id="file-dialog-code"></code></pre></div>
+	</dialog>
+
+	<footer class="site-footer">
+		<div class="container footer-inner">
+			<p><strong>Disclaimer:</strong> This is an unofficial third-party tool, not associated with or endorsed by Cloudflare, Inc., provided as is for educational purposes. The information may be incomplete or out of date: always verify each step against the <a href="https://developers.cloudflare.com" target="_blank" rel="noopener">official Cloudflare documentation<span class="sr-only"> (opens in a new tab)</span></a> and test in a non-production environment first. You are responsible for your own configuration changes and actions. The author accepts no liability for misconfigurations, outages, data loss or any other damage arising from the use of these guides.</p>
+			<div class="footer-links">
+				<a href="https://developers.cloudflare.com" target="_blank" rel="noopener">Cloudflare Docs<span class="sr-only"> (opens in a new tab)</span></a>
+				<a href="/docs/api">API</a>
+				<a href="https://github.com/DavidJKTofan/cf-zone-domain-onboarding" target="_blank" rel="noopener">GitHub<span class="sr-only"> (opens in a new tab)</span></a>
 			</div>
 		</div>
 	</footer>
-
-	<script src="/scripts.js"></script>
 </body>
-
 </html>

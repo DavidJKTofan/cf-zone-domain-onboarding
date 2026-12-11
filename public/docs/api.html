@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>API and agent access · Cloudflare Onboarding Guides</title>
+	<meta name="description" content="Read the Cloudflare onboarding guides programmatically: JSON API, Markdown content negotiation, MCP server and discovery documents.">
+	<meta name="color-scheme" content="light dark">
+	<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+	<link rel="icon" href="/favicon.ico" sizes="any">
+	<link rel="service-desc" type="application/vnd.oai.openapi+json" href="/api/openapi.json">
+	<link rel="ai-catalog" href="/.well-known/ai-catalog.json">
+	<link rel="stylesheet" href="/styles.css">
+	<script src="/js/theme.js"></script>
+</head>
+<body>
+	<a class="skip-link" href="#main">Skip to content</a>
+	<header class="site-header">
+		<div class="container site-header-inner">
+			<a class="brand" href="/" aria-label="Onboarding Guides, home">
+				<img class="brand-logo" src="/favicon.png" alt="" width="36" height="36">
+				<span>Onboarding Guides</span>
+			</a>
+			<nav class="site-nav" aria-label="Site">
+				<a href="/#guides">Guides</a>
+				<a href="/docs/api" aria-current="page" class="hide-sm">API &amp; agents</a>
+				<a href="https://github.com/DavidJKTofan/cf-zone-domain-onboarding" class="hide-sm" target="_blank" rel="noopener">GitHub<span class="sr-only"> (opens in a new tab)</span></a>
+			</nav>
+			<button type="button" class="icon-btn theme-toggle" data-theme-toggle data-mode="system" aria-label="Color theme: system">
+				<svg data-icon="system" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+				<svg data-icon="light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+				<svg data-icon="dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+			</button>
+		</div>
+	</header>
+
+	<main id="main" class="container hero" tabindex="-1">
+		<article class="prose">
+			<h1>API and agent access</h1>
+			<p class="lead">Every guide is available as an interactive checklist, Markdown, JSON and through an MCP server. All access is read-only, public and needs no key.</p>
+
+			<h2 id="markdown">Markdown</h2>
+			<p>Send <code>Accept: text/markdown</code> to any page, or append <code>.md</code> to a guide URL. Responses include <code>Vary: Accept</code> and an <code>x-markdown-tokens</code> estimate.</p>
+			<pre><code>curl -H "Accept: text/markdown" https://onboarding.automatic-demo.com/guide/zero-downtime-migration
+curl https://onboarding.automatic-demo.com/guide/cloudflare-for-saas.md</code></pre>
+			<p>Indexes for LLMs: <a href="/llms.txt">/llms.txt</a> (links) and <a href="/llms-full.txt">/llms-full.txt</a> (every public guide in one file).</p>
+
+			<h2 id="rest">JSON API</h2>
+			<p>OpenAPI 3.1 description: <a href="/api/openapi.json">/api/openapi.json</a>. Responses allow any origin (CORS).</p>
+			<div class="table-wrap">
+				<table>
+					<thead><tr><th scope="col">Endpoint</th><th scope="col">Returns</th></tr></thead>
+					<tbody>
+						<tr><td><a href="/api/guides"><code>GET /api/guides</code></a></td><td>Categories with guide metadata and links (no steps)</td></tr>
+						<tr><td><code>GET /api/guides/{slug}</code></td><td>One guide's metadata</td></tr>
+						<tr><td><code>GET /api/steps/{slug}</code></td><td>Ordered steps: checkpoints, alerts, commands, documentation, Terraform files</td></tr>
+						<tr><td><a href="/api/documentation"><code>GET /api/documentation</code></a></td><td>Documentation links for the migration guide, by topic</td></tr>
+						<tr><td><a href="/api/health"><code>GET /api/health</code></a></td><td><code>{"status":"ok"}</code></td></tr>
+					</tbody>
+				</table>
+			</div>
+			<p>Alert bodies use a small inline Markdown subset: <code>**bold**</code>, <code>*italic*</code>, <code>`code`</code>, <code>[text](https://…)</code> and line breaks.</p>
+
+			<h2 id="mcp">MCP server</h2>
+			<p>Remote MCP server over Streamable HTTP at <code>https://onboarding.automatic-demo.com/mcp</code>. No authentication; every tool is read-only.</p>
+			<ul>
+				<li><code>list_guides</code>: available guides with slugs and URLs</li>
+				<li><code>get_guide</code>: a whole guide as Markdown or JSON</li>
+				<li><code>get_step</code>: one step by number or id</li>
+				<li><code>search_guides</code>: keyword search across steps</li>
+			</ul>
+			<pre><code># Claude Code
+claude mcp add --transport http onboarding-guides https://onboarding.automatic-demo.com/mcp
+
+# MCP Inspector
+npx @modelcontextprotocol/inspector@latest</code></pre>
+			<p>In the browser, the guide pages also register WebMCP tools (<code>get_current_step</code>, <code>go_to_step</code>, <code>set_checkpoint</code>, <code>get_progress</code>) when the browser supports <code>document.modelContext</code>.</p>
+
+			<h2 id="discovery">Discovery documents</h2>
+			<div class="table-wrap">
+				<table>
+					<thead><tr><th scope="col">Path</th><th scope="col">Standard</th></tr></thead>
+					<tbody>
+						<tr><td><a href="/.well-known/api-catalog"><code>/.well-known/api-catalog</code></a></td><td>RFC 9727 API catalog (linkset)</td></tr>
+						<tr><td><a href="/.well-known/mcp/server-card.json"><code>/.well-known/mcp/server-card.json</code></a></td><td>MCP Server Card</td></tr>
+						<tr><td><a href="/.well-known/agent-skills/index.json"><code>/.well-known/agent-skills/index.json</code></a></td><td>Agent Skills discovery index</td></tr>
+						<tr><td><a href="/.well-known/ai-catalog.json"><code>/.well-known/ai-catalog.json</code></a></td><td>Agentic Resource Discovery (ARD)</td></tr>
+						<tr><td><a href="/sitemap.xml"><code>/sitemap.xml</code></a>, <a href="/robots.txt"><code>/robots.txt</code></a></td><td>Sitemaps protocol, robots exclusion</td></tr>
+					</tbody>
+				</table>
+			</div>
+			<p>The home page also sends an RFC 8288 <code>Link</code> header pointing to these resources.</p>
+
+			<h2 id="terms">Use</h2>
+			<p>Content signals for this site: search allowed, use as AI input allowed, AI training not allowed. These guides are unofficial and not endorsed by Cloudflare. Always verify against the <a href="https://developers.cloudflare.com" target="_blank" rel="noopener">official documentation<span class="sr-only"> (opens in a new tab)</span></a>.</p>
+		</article>
+	</main>
+
+	<footer class="site-footer">
+		<div class="container footer-inner">
+			<p><strong>Disclaimer:</strong> This is an unofficial third-party tool, not associated with or endorsed by Cloudflare, Inc., provided as is for educational purposes. The information may be incomplete or out of date: always verify each step against the <a href="https://developers.cloudflare.com" target="_blank" rel="noopener">official Cloudflare documentation<span class="sr-only"> (opens in a new tab)</span></a> and test in a non-production environment first. You are responsible for your own configuration changes and actions. The author accepts no liability for misconfigurations, outages, data loss or any other damage arising from the use of these guides.</p>
+			<div class="footer-links"><a href="/">Guides</a><a href="https://github.com/DavidJKTofan/cf-zone-domain-onboarding" target="_blank" rel="noopener">GitHub<span class="sr-only"> (opens in a new tab)</span></a></div>
+		</div>
+	</footer>
+</body>
+</html>
