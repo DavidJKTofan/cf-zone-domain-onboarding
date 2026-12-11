@@ -2,14 +2,27 @@
 	"name": "cf-zone-domain-onboarding",
 	"version": "0.0.0",
 	"private": true,
+	"type": "module",
 	"scripts": {
-		"deploy": "wrangler deploy",
-		"dev": "wrangler dev",
-		"start": "wrangler dev",
-		"cf-typegen": "wrangler types"
+		"dev": "cf dev",
+		"start": "cf dev",
+		"build": "cf build",
+		"deploy": "cf deploy",
+		"types": "cf workers types",
+		"typecheck": "cf workers types && tsc --noEmit",
+		"test": "vitest run",
+		"check": "npm run typecheck && npm test && cf deploy --dry-run"
+	},
+	"dependencies": {
+		"@modelcontextprotocol/server": "2.4.0",
+		"agents": "^0.36.0",
+		"zod": "^4.6.7"
 	},
 	"devDependencies": {
+		"@cloudflare/vitest-plugin": "^1.11.3",
+		"cf": "^1.1.0",
 		"typescript": "^5.5.2",
-		"wrangler": "^4.68.1"
+		"vitest": "^5.1.2",
+		"wrangler": "^4.173.1"
 	}
 }

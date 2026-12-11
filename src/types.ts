@@ -23,6 +23,31 @@ export interface TerraformFile {
 	path: string;
 }
 
+/**
+ * A callout shown with a step. `body` is a small inline-Markdown subset that every
+ * surface (HTML UI, Markdown, MCP) can render safely:
+ * `**bold**`, `*italic*`, `` `code` ``, `[text](https://...)` and line breaks. No raw HTML.
+ */
+export interface StepAlert {
+	type: 'info' | 'warning';
+	title: string;
+	body: string;
+}
+
+/** A copy-pasteable command or config example. `code` is plain text, never HTML. */
+export interface StepCommand {
+	title?: string;
+	language: 'bash' | 'text';
+	code: string;
+}
+
+/** One hop in a request-flow diagram (rendered as chips in the UI, as a list in Markdown). */
+export interface FlowNode {
+	label: string;
+	role: string;
+	note?: string;
+}
+
 export interface MigrationStep {
 	id: string;
 	title: string;
@@ -36,7 +61,15 @@ export interface MigrationStep {
 	phase: number;
 	phaseTitle: string;
 	terraformFiles?: TerraformFile[];
+	alerts?: StepAlert[];
+	commands?: StepCommand[];
+	flow?: FlowNode[];
+	/** Set to false for wholly optional steps that should not count toward the progress bar. */
+	countsTowardProgress?: false;
 }
+
+/** Step definition as authored in src/guides (status is added at response time). */
+export type GuideStep = Omit<MigrationStep, 'status'>;
 
 export interface ZoneInfo {
 	domain?: string;

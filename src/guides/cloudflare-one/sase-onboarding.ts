@@ -1,6 +1,6 @@
 // src/guides/cloudflare-one/sase-onboarding.ts
 
-import type { MigrationStep } from '../../types';
+import type { GuideStep } from '../../types';
 
 /**
  * Comprehensive onboarding steps for Cloudflare One SASE & Zero Trust deployment
@@ -15,7 +15,7 @@ import type { MigrationStep } from '../../types';
  * - Phase 5: Advanced Security (DLP, RBI, CASB)
  * - Phase 6: Rollout & Operations
  */
-export const SASE_ONBOARDING_STEPS: Omit<MigrationStep, 'status'>[] = [
+export const SASE_ONBOARDING_STEPS: GuideStep[] = [
     // ============================================================================
     // PHASE 0: PREPARATION & PLANNING
     // ============================================================================
@@ -92,6 +92,13 @@ export const SASE_ONBOARDING_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://one.dash.cloudflare.com/?to=/:account/integrations/identity-providers',
         phase: 1,
         phaseTitle: 'Foundation Setup',
+        alerts: [
+            {
+                type: 'info',
+                title: 'Best Practice',
+                body: 'Configure your IdP to require MFA for all authentication flows. For Azure AD/Entra ID, consider setting up Conditional Access policies to limit session lifetime and require re-authentication for Zero Trust flows.',
+            },
+        ],
     },
     {
         id: 'global-settings',
@@ -148,6 +155,36 @@ export const SASE_ONBOARDING_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://one.dash.cloudflare.com/?to=/:account/networks/connectors',
         phase: 2,
         phaseTitle: 'Network Connectivity',
+        alerts: [
+            {
+                type: 'warning',
+                title: 'Tunnel Best Practices',
+                body: 'Deploy cloudflared in an isolated DMZ network with minimum 2 replicas for HA. Ensure your firewall allows outbound UDP/7844 for QUIC protocol. For high-traffic environments, increase Linux file descriptors to 100000 and expand ephemeral port range (12000-60999). Consider dedicated tunnels for critical services like DNS and Active Directory.',
+            },
+        ],
+        commands: [
+            {
+                language: 'bash',
+                code: `# Increase file descriptors and ephemeral ports (Linux - run as root)
+# These settings are critical for high-traffic tunnel deployments
+
+# Create sysctl configuration for cloudflared
+echo 'fs.file-max = 100000' | sudo tee -a /etc/sysctl.d/99-cloudflared.conf
+echo 'net.ipv4.ip_local_port_range = 12000 60999' | sudo tee -a /etc/sysctl.d/99-cloudflared.conf
+sudo sysctl -p /etc/sysctl.d/99-cloudflared.conf
+
+# Enable ICMP socket permissions for cloudflared
+# Check current ping group range
+cat /proc/sys/net/ipv4/ping_group_range
+
+# Update to allow cloudflared GID (example: 1000)
+echo "1000 1000" | sudo tee /proc/sys/net/ipv4/ping_group_range
+
+# Verify tunnel is using QUIC (check cloudflared logs)
+journalctl -u cloudflared.service | grep "protocol"
+# Should show: protocol=quic`,
+            },
+        ],
     },
     {
         id: 'warp-deployment',
@@ -179,6 +216,40 @@ export const SASE_ONBOARDING_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://one.dash.cloudflare.com/?to=/:account/settings/warp-client',
         phase: 2,
         phaseTitle: 'Network Connectivity',
+        alerts: [
+            {
+                type: 'info',
+                title: 'WARP Configuration',
+                body: 'Use "Exclude" mode for Split Tunnel and remove only the RFC1918 ranges your internal network uses. Enable multi-user mode from the start via MDM. For Managed Networks, use IP:Port detection (not FQDN). Lock WARP switch in production and disable user updates (manage via MDM instead).',
+            },
+        ],
+        commands: [
+            {
+                language: 'text',
+                code: `# MDM deployment - Example mdm.xml for Windows with best practices
+<?xml version="1.0" encoding="UTF-8"?>
+<dict>
+    <key>organization</key>
+    <string>your-team-name</string>
+    <key>allow_updates</key>
+    <false/>
+    <key>onboarding</key>
+    <false/>
+    <key>multi_user</key>
+    <true/>
+    <key>service_mode</key>
+    <string>warp</string>
+</dict>
+
+# Verify WARP connection status (user device)
+warp-cli status
+warp-cli settings
+
+# Test split tunnel configuration
+# Traffic to these IPs should NOT go through WARP (if in exclude list)
+traceroute 10.0.0.1`,
+            },
+        ],
     },
 
     // ============================================================================
@@ -211,6 +282,35 @@ export const SASE_ONBOARDING_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://one.dash.cloudflare.com/?to=/:account/gateway/dns',
         phase: 3,
         phaseTitle: 'Security Policies',
+        alerts: [
+            {
+                type: 'info',
+                title: 'Policy Naming Convention',
+                body: 'Use a consistent naming format: `<Source>-DNS-<Destination>-<Purpose>`. Example: `All-DNS-SecurityCategories-Blacklist`. Order matters: whitelist trusted domains first, then block security threats, content categories, and applications.',
+            },
+        ],
+        commands: [
+            {
+                language: 'bash',
+                code: `# Test DNS filtering is working through Gateway
+# These should be blocked if security categories are enabled:
+
+# Test malware domain (safe test domain)
+dig malware.testcategory.com
+
+# Test phishing domain
+dig phishing.testcategory.com
+
+# Verify DNS goes through Gateway (should see Gateway resolver)
+dig whoami.cloudflare TXT +short
+
+# Example DNS policy naming convention:
+# All-DNS-Domain-Whitelist (Priority 1)
+# All-DNS-SecurityCategories-Blacklist (Priority 2)
+# All-DNS-ContentCategories-Blacklist (Priority 3)
+# Finance-DNS-Application-Allow (Priority 4)`,
+            },
+        ],
     },
     {
         id: 'gateway-network',
@@ -237,6 +337,35 @@ export const SASE_ONBOARDING_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://one.dash.cloudflare.com/?to=/:account/gateway/network',
         phase: 3,
         phaseTitle: 'Security Policies',
+        alerts: [
+            {
+                type: 'warning',
+                title: 'Zero Trust Principle',
+                body: 'Implement implicit deny at the bottom of your network policies. Only explicitly allowed traffic should reach internal networks. Create policies for quarantined users and devices that fail posture checks to restrict their access automatically.',
+            },
+        ],
+        commands: [
+            {
+                language: 'bash',
+                code: `# Test network policy enforcement
+
+# Verify private network connectivity through tunnel
+# From WARP-connected device:
+ping 10.0.0.100  # Replace with your internal IP
+
+# Test SSH access (if allowed by policy)
+ssh user@internal-server.corp.local
+
+# Test blocked ports (should fail if implicit deny is configured)
+nc -zv 10.0.0.100 3389  # RDP - should fail if not explicitly allowed
+
+# Network policy naming convention:
+# Quarantined-Users-NET-Restricted-Access
+# Posture-Fail-NET-Restricted-Access
+# FinanceUsers-NET-HTTPS-FinanceServers
+# All-NET-InternalNetwork-ImplicitDeny (BOTTOM)`,
+            },
+        ],
     },
     {
         id: 'gateway-http',
@@ -268,6 +397,35 @@ export const SASE_ONBOARDING_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://one.dash.cloudflare.com/?to=/:account/gateway/http',
         phase: 3,
         phaseTitle: 'Security Policies',
+        alerts: [
+            {
+                type: 'warning',
+                title: 'TLS Inspection',
+                body: 'Create "Do Not Inspect" policies first for certificate-pinned applications, Android-specific apps (Google Drive), sensitive categories (Health, Finance), and internal network traffic. This prevents connectivity issues when TLS decryption is enabled.',
+            },
+        ],
+        commands: [
+            {
+                language: 'bash',
+                code: `# Test HTTP inspection is working
+# Check if TLS decryption is active (certificate should show Cloudflare)
+curl -v https://example.com 2>&1 | grep "issuer"
+
+# Test blocked categories
+# Visit: https://www.cloudflare.com/ssl/encrypted-sni/
+# This page shows if TLS inspection is working
+
+# Applications that commonly need Do Not Inspect policies:
+# - Google Drive (Android)
+# - Cisco WebEx
+# - Zoom (some features)
+# - Banking/Financial apps
+# - Healthcare portals
+
+# Use Gateway Analytics to identify inspection issues
+# Dashboard: one.dash.cloudflare.com > Logs > Gateway > HTTP`,
+            },
+        ],
     },
     {
         id: 'resolver-policies',
@@ -321,6 +479,13 @@ export const SASE_ONBOARDING_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://one.dash.cloudflare.com/?to=/:account/access/apps',
         phase: 4,
         phaseTitle: 'Access Control',
+        alerts: [
+            {
+                type: 'info',
+                title: 'BeyondCorp Model',
+                body: 'Migrate users from VPN to Access-protected applications. Start with commonly used web apps, then SSH/RDP via Browser Rendering. Validate JWT tokens at the application layer for defense-in-depth. Goal: Minimize users who need full WARP tunnel access.',
+            },
+        ],
     },
     {
         id: 'device-posture',
@@ -345,6 +510,13 @@ export const SASE_ONBOARDING_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://one.dash.cloudflare.com/?to=/:account/settings/warp-client/device-posture',
         phase: 4,
         phaseTitle: 'Access Control',
+        alerts: [
+            {
+                type: 'info',
+                title: 'Device Posture',
+                body: 'Create Network policies that restrict access when baseline posture checks fail (OS version, disk encryption, domain joined). Integrate with EDR providers (CrowdStrike, Intune) for real-time device health scoring. Consider "Device Information Only" mode for posture checks without traffic routing.',
+            },
+        ],
     },
     {
         id: 'warp-session-timeout',
@@ -366,6 +538,13 @@ export const SASE_ONBOARDING_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://one.dash.cloudflare.com/?to=/:account/gateway/network',
         phase: 4,
         phaseTitle: 'Access Control',
+        alerts: [
+            {
+                type: 'warning',
+                title: 'Session Timeout',
+                body: '12-hour timeout balances security and user experience. **Critical:** Exclude basic services (DNS servers, IdP, MDM, Domain Controllers) from session timeout to ensure re-authentication works. Active TCP sessions won\'t terminate until the connection ends.',
+            },
+        ],
     },
 
     // ============================================================================
@@ -459,6 +638,7 @@ export const SASE_ONBOARDING_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://one.dash.cloudflare.com/?to=/:account/gateway/egress',
         phase: 5,
         phaseTitle: 'Advanced Security',
+        countsTowardProgress: false,
     },
 
     // ============================================================================
@@ -488,6 +668,40 @@ export const SASE_ONBOARDING_STEPS: Omit<MigrationStep, 'status'>[] = [
         dashboardLink: 'https://one.dash.cloudflare.com/?to=/:account/insights/analytics',
         phase: 6,
         phaseTitle: 'Rollout & Operations',
+        alerts: [
+            {
+                type: 'warning',
+                title: 'Testing Checklist',
+                body: 'Test with IT/Security team first. Verify: private app access through tunnel, DNS blocks (use test domains), HTTP inspection and blocks, Access application policies, device posture enforcement, and session timeout re-authentication. Review logs for false positives before broader rollout.',
+            },
+        ],
+        commands: [
+            {
+                language: 'bash',
+                code: `# Pre-rollout testing checklist commands
+
+# 1. Verify tunnel connectivity
+curl -I https://internal-app.corp.local
+
+# 2. Test DNS filtering
+nslookup malware.testcategory.com
+
+# 3. Verify WARP is connected and policies applied
+warp-cli status
+warp-cli teams-enroll-status
+
+# 4. Test Access application authentication
+# Open browser to: https://app.yourcompany.cloudflareaccess.com
+
+# 5. Check device posture
+warp-cli get-device-posture
+
+# 6. Review logs in dashboard
+# Gateway DNS: one.dash.cloudflare.com > Logs > Gateway > DNS
+# Gateway HTTP: one.dash.cloudflare.com > Logs > Gateway > HTTP
+# Access: one.dash.cloudflare.com > Logs > Access`,
+            },
+        ],
     },
     {
         id: 'production-rollout',
@@ -543,17 +757,3 @@ export const SASE_ONBOARDING_STEPS: Omit<MigrationStep, 'status'>[] = [
         phaseTitle: 'Rollout & Operations',
     },
 ];
-
-export const GUIDE_METADATA = {
-    id: 'sase-onboarding',
-    slug: 'sase-onboarding',
-    title: 'SASE & Zero Trust Onboarding',
-    shortTitle: 'SASE Onboarding',
-    description: 'Comprehensive guide to deploy Cloudflare One SASE platform with Zero Trust security for your organization. Covers VPN replacement, SWG, ZTNA, and advanced security features.',
-    category: 'cloudflare-one' as const,
-    status: 'available' as const,
-    icon: 'shield',
-    estimatedDuration: '2-4 weeks',
-    tags: ['sase', 'zero-trust', 'ztna', 'swg', 'vpn-replacement', 'gateway', 'access', 'tunnel', 'warp'],
-    version: '2026.2',
-};
