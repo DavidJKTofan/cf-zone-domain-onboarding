@@ -1,4 +1,4 @@
-# Cloudflare for SaaS - Outputs
+# Cloudflare for SaaS - Outputs (Provider v5)
 # https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/
 
 # =============================================================================
@@ -25,7 +25,7 @@ output "fallback_origin_hostname" {
 }
 
 output "fallback_origin_status" {
-  description = "Status of the fallback origin designation"
+  description = "Status of the fallback origin designation (active when Cloudflare is ready to send traffic to it)"
   value       = cloudflare_custom_hostname_fallback_origin.fallback.status
 }
 
@@ -48,26 +48,37 @@ output "customer_dns_instructions" {
   value       = <<-EOT
     Customer DNS Configuration Instructions:
     =========================================
-    
-    1. Create a CNAME record pointing your domain to our CNAME target:
-       
+
+    Two validations are needed, each with its own token:
+    hostname validation (proves you own the hostname) and
+    certificate validation (lets the certificate authority issue the certificate).
+
+    1. Hostname pre-validation (optional; activates the hostname before step 3):
+
+       Type:  TXT
+       Name:  _cf-custom-hostname.<your-hostname>
+       Value: <ownership_verification value, see output custom_hostname_validation_records>
+
+    2. Certificate validation, one of:
+
+       a) TXT (method "txt"): add each record from ssl.validation_records
+          Type:  TXT
+          Name:  _acme-challenge.<your-hostname>
+          Value: <txt_value from the API, see output helpful_commands>
+
+       b) Delegated DCV (recommended for automatic renewals):
+          Type:  CNAME
+          Name:  _acme-challenge.<your-hostname>
+          Value: <your-hostname>.<hostname shown under "DCV Delegation for Custom Hostnames"
+                 on the Custom Hostnames page of ${local.zone_name}>
+
+    3. Route traffic (after both statuses are Active, if you pre-validated):
+
        Type:  CNAME
        Name:  <your-subdomain> (e.g., app, www, api)
        Value: <customer-id>.${local.cname_target_hostname}
-       
+
        Example: app.customer.com -> customer123.${local.cname_target_hostname}
-    
-    2. If using TXT validation, add the validation record:
-       
-       Type:  TXT
-       Name:  _cf-custom-hostname.<your-hostname>
-       Value: <provided-validation-token>
-    
-    3. For automated certificate renewals (Delegated DCV), add:
-       
-       Type:  CNAME
-       Name:  _acme-challenge.<your-hostname>
-       Value: <your-hostname>.dcv.cloudflare.com
   EOT
 }
 
@@ -76,17 +87,17 @@ output "customer_dns_instructions" {
 # =============================================================================
 
 output "custom_hostnames" {
-  description = "Map of created custom hostnames with their IDs and status"
+  description = "Map of created custom hostnames with their IDs, hostname status and SSL settings"
   value = {
     for key, hostname in cloudflare_custom_hostname.hostnames : key => {
-      id       = hostname.id
-      hostname = hostname.hostname
-      status   = hostname.status
+      id                  = hostname.id
+      hostname            = hostname.hostname
+      status              = hostname.status
+      verification_errors = hostname.verification_errors
       ssl = {
-        status                = hostname.ssl[0].status
-        method                = hostname.ssl[0].method
-        type                  = hostname.ssl[0].type
-        certificate_authority = hostname.ssl[0].certificate_authority
+        method                = hostname.ssl.method
+        type                  = hostname.ssl.type
+        certificate_authority = hostname.ssl.certificate_authority
       }
       custom_origin_server = hostname.custom_origin_server
       custom_metadata      = hostname.custom_metadata
@@ -102,19 +113,17 @@ output "custom_hostname_ids" {
 }
 
 output "custom_hostname_validation_records" {
-  description = "Validation records for each custom hostname (share with customers)"
+  description = "Hostname validation records for each custom hostname (share with customers). Certificate validation records are only in the API: see helpful_commands."
   value = {
     for key, hostname in cloudflare_custom_hostname.hostnames : key => {
-      hostname = hostname.hostname
-      # Note: validation_records may not be immediately available; 
-      # use GET API call to retrieve after creation
-      ssl_status = hostname.ssl[0].status
-      # For TXT validation, customers need to add:
-      # TXT record at: _cf-custom-hostname.<hostname>
-      # With value from: ssl.validation_records[0].txt_value
+      hostname        = hostname.hostname
+      hostname_status = hostname.status
+      # TXT record: name and value to add at the customer's DNS
+      txt = hostname.ownership_verification
+      # Alternative: serve http_body at http_url on the customer's current origin
+      http = hostname.ownership_verification_http
     }
   }
-  sensitive = false
 }
 
 # =============================================================================
@@ -126,19 +135,21 @@ output "helpful_commands" {
   value       = <<-EOT
     Useful Commands:
     ================
-    
+
     # List all custom hostnames
     curl -X GET "https://api.cloudflare.com/client/v4/zones/${var.zone_id}/custom_hostnames" \
       -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"
-    
-    # Get specific hostname details (replace HOSTNAME_ID)
-    curl -X GET "https://api.cloudflare.com/client/v4/zones/${var.zone_id}/custom_hostnames/HOSTNAME_ID" \
-      -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"
-    
+
+    # Hostname status, certificate status and both sets of validation records
+    # (replace saas.customer.com)
+    curl -s "https://api.cloudflare.com/client/v4/zones/${var.zone_id}/custom_hostnames?hostname=saas.customer.com" \
+      -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+      | jq '.result[0] | {status, ownership_verification, ssl_status: .ssl.status, validation_records: .ssl.validation_records}'
+
     # Check fallback origin status
     curl -X GET "https://api.cloudflare.com/client/v4/zones/${var.zone_id}/custom_hostnames/fallback_origin" \
       -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"
-    
+
     # Verify customer DNS (replace with actual hostname)
     dig +short saas.customer.com CNAME
     curl -sI https://saas.customer.com | grep -i cf-ray

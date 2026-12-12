@@ -1,4 +1,4 @@
-# Cloudflare Application Services - Enterprise Configuration (Provider v5.17+)
+# Cloudflare Application Services - Enterprise Configuration (Provider v5.30+)
 # Copy this file to terraform.tfvars and customize for your environment
 #
 # IMPORTANT SECURITY NOTES:
@@ -7,7 +7,8 @@
 # 3. Use environment variable for API token (REQUIRED):
 #    export CLOUDFLARE_API_TOKEN="your-token-here"
 #
-# v5.17+ NOTES:
+# PROVIDER v5 NOTES (migration guide:
+# https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/guides/version-5-migration):
 # - DNS records: 'value' is now 'content', 'name' must be full FQDN
 # - Zone settings: Individual cloudflare_zone_setting resources replace cloudflare_zone_settings_override
 # - Rulesets: Block syntax { } changed to object syntax = { } or list = [{ }]
@@ -37,7 +38,7 @@
 #   - Zone:Zone Settings:Edit
 #   - Zone:SSL and Certificates:Edit
 
-# Cloudflare Account ID
+# Cloudflare Account ID that owns the zone (the zone is looked up by name within this account)
 # Find at: https://dash.cloudflare.com/?to=/:account/
 cloudflare_account_id = "your-account-id-here"
 

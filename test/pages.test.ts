@@ -37,6 +37,16 @@ describe('HTML pages', () => {
 		expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
 	});
 
+	it('pages built from a static shell carry no ETag from that shell', async () => {
+		// Every guide page is rendered from public/guide.html; reusing its ETag would give all
+		// guides one validator that does not change when guide content changes.
+		for (const path of ['/', '/guide/zero-downtime-migration', '/guide/cloudflare-for-saas', '/guide/nope']) {
+			const res = await get(path);
+			expect(res.headers.get('ETag'), path).toBeNull();
+			expect(res.headers.get('Last-Modified'), path).toBeNull();
+		}
+	});
+
 	it('draft guides are reachable but marked noindex', async () => {
 		const res = await get('/guide/sase-onboarding');
 		expect(res.status).toBe(200);

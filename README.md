@@ -16,7 +16,7 @@ The checklists include:
 - Warnings for common pitfalls.
 - Copy-paste commands.
 - Request-flow diagrams.
-- Dashboard deep links and Terraform files.
+- Dashboard deep links and Terraform files (Cloudflare provider v5).
 - Official documentation for every step.
 
 ## Use it from code or an AI agent
@@ -76,11 +76,12 @@ wrangler.config.ts     Build/dev settings: assets directory, dev port
 src/
   index.ts             Router
   guides/              All guide content (single source for every surface)
-  routes/              pages (HTML/Markdown), api (JSON), discovery (/.well-known, sitemap, llms)
+  routes/              pages (HTML/Markdown), api (JSON), discovery (/.well-known, sitemap, llms),
+                       worker-first (paths the assets layer hands to the Worker)
   render/markdown.ts   Markdown rendering
   mcp.ts               Read-only MCP server
 public/                HTML shells, styles.css, js/, img/, terraform/, _headers
-test/                  Vitest tests (API, pages, discovery, MCP, content checks)
+test/                  Vitest tests (API, pages, discovery, MCP, routing, content checks)
 ```
 
 ### Adding a guide

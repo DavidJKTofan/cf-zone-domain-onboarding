@@ -6,7 +6,7 @@
 # - 'action_parameters' is now a single nested attribute
 # - Block syntax changed to object/list syntax throughout
 #
-# BEST PRACTICE (from wiki):
+# BEST PRACTICE (Cloudflare Terraform docs):
 # - Create ONE entrypoint ruleset in the 'http_request_firewall_managed' phase
 # - Include multiple rules within that single resource (one per managed ruleset)
 # - Do NOT create separate resources for each managed ruleset
@@ -19,7 +19,7 @@
 resource "cloudflare_ruleset" "managed_waf_entrypoint" {
   count = var.enable_managed_waf ? 1 : 0
 
-  zone_id     = data.cloudflare_zone.main.zone_id
+  zone_id     = local.zone_id
   name        = "Managed WAF Entrypoint"
   description = "Zone-level WAF Managed Rules - ${var.domain}"
   kind        = "zone"
@@ -52,16 +52,17 @@ resource "cloudflare_ruleset" "managed_waf_entrypoint" {
         enabled     = true
         action_parameters = {
           id = local.owasp_ruleset_id
-          # OWASP configuration: Paranoia Level 1 (default), anomaly score 60
+          # OWASP configuration: Paranoia Level 1, anomaly score threshold 60
           # Uncomment and adjust as needed:
           # overrides = {
-          #   # Disable higher paranoia levels for PL1 only
+          #   # Paranoia Level 1 only: turn off the higher levels.
+          #   # v5 category overrides take `enabled` (and `action`); v4's `status` is gone.
           #   categories = [
-          #     { category = "paranoia-level-2", status = "disabled", enabled = true },
-          #     { category = "paranoia-level-3", status = "disabled", enabled = true },
-          #     { category = "paranoia-level-4", status = "disabled", enabled = true }
+          #     { category = "paranoia-level-2", enabled = false },
+          #     { category = "paranoia-level-3", enabled = false },
+          #     { category = "paranoia-level-4", enabled = false }
           #   ]
-          #   # Set anomaly score threshold (default is 60)
+          #   # Anomaly score threshold and action (start with "log", then "block")
           #   rules = [
           #     { id = local.owasp_anomaly_score_id, action = "block", score_threshold = 60 }
           #   ]
@@ -77,7 +78,7 @@ resource "cloudflare_ruleset" "managed_waf_entrypoint" {
 # =============================================================================
 
 # resource "cloudflare_ruleset" "custom_waf" {
-#   zone_id     = data.cloudflare_zone.main.zone_id
+#   zone_id     = local.zone_id
 #   name        = "Custom WAF Rules"
 #   description = "Custom WAF rules for ${var.domain}"
 #   kind        = "zone"
@@ -105,7 +106,7 @@ resource "cloudflare_ruleset" "managed_waf_entrypoint" {
 # =============================================================================
 
 # resource "cloudflare_ruleset" "rate_limiting" {
-#   zone_id     = data.cloudflare_zone.main.zone_id
+#   zone_id     = local.zone_id
 #   name        = "Rate Limiting"
 #   description = "Rate limiting rules"
 #   kind        = "zone"
@@ -133,8 +134,10 @@ resource "cloudflare_ruleset" "managed_waf_entrypoint" {
 # =============================================================================
 
 # # Allowlist office IP
+# # WARNING: an IP Access rule with mode "whitelist" lets matching traffic skip the WAF
+# # and other security features. Prefer a WAF custom rule with a narrower action.
 # resource "cloudflare_access_rule" "office" {
-#   zone_id = data.cloudflare_zone.main.zone_id
+#   zone_id = local.zone_id
 #   mode    = "whitelist"
 #   notes   = "Office IP range"
 #

@@ -29,6 +29,23 @@ describe('guide content', () => {
 		}
 	});
 
+	it.each(guides.map((g) => [g.slug, g] as const))('%s: optional steps never block the Next button', (_slug, guide) => {
+		// Required checkpoints gate Next, so a step the reader may skip must have none.
+		for (const step of guide.steps.filter((s) => /\(Optional\b/i.test(s.title) || s.countsTowardProgress === false)) {
+			const required = step.checkpoints.filter((c) => !c.optional).map((c) => c.id);
+			expect(required, `${step.id} is optional but requires: ${required.join(', ')}`).toEqual([]);
+		}
+	});
+
+	it.each(guides.map((g) => [g.slug, g] as const))('%s: descriptions and checkpoint labels contain no angle-bracket tags', (_slug, guide) => {
+		// Both are written into the Markdown output as-is, where `<hostname>` would be read as an
+		// HTML tag and disappear. Use `{hostname}` for placeholders in plain-text fields.
+		for (const step of guide.steps) {
+			expect(step.description, step.id).not.toMatch(/<[a-z/][^>]*>/i);
+			for (const c of step.checkpoints) expect(c.label, `${step.id}: ${c.id}`).not.toMatch(/<[a-z/][^>]*>/i);
+		}
+	});
+
 	it.each(guides.map((g) => [g.slug, g] as const))('%s: phases are in order', (_slug, guide) => {
 		const phases = guide.steps.map((s) => s.phase);
 		expect(phases).toEqual([...phases].sort((a, b) => a - b));

@@ -121,32 +121,31 @@ function aiCatalog(origin: string) {
 
 const DISCOVERY_CORS = { 'Access-Control-Allow-Origin': '*' };
 
+const serverCard = (origin: string) => json(mcpServerCard(origin), { headers: DISCOVERY_CORS });
+
+/** Every discovery document, by exact path. */
+const ROUTES: Record<string, (origin: string) => Response | Promise<Response>> = {
+	'/robots.txt': (origin) => text(robotsTxt(origin), 'text/plain; charset=utf-8'),
+	'/sitemap.xml': (origin) => text(sitemapXml(origin), 'application/xml; charset=utf-8'),
+	'/llms.txt': (origin) => markdown(llmsTxt(origin), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } }),
+	'/llms-full.txt': (origin) => markdown(llmsFullTxt(origin), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } }),
+	'/.well-known/api-catalog': (origin) =>
+		text(JSON.stringify(apiCatalog(origin), null, 2), 'application/linkset+json; charset=utf-8', {
+			headers: { Link: `<${origin}/.well-known/api-catalog>; rel="api-catalog"` },
+		}),
+	'/.well-known/mcp/server-card.json': serverCard,
+	'/.well-known/mcp-server-card': serverCard,
+	'/mcp/server-card': serverCard,
+	'/.well-known/agent-skills/index.json': async (origin) => json(await agentSkillsIndex(origin), { headers: DISCOVERY_CORS }),
+	[SKILL_PATH]: (origin) => markdown(skillMarkdown(origin)),
+	'/.well-known/ai-catalog.json': (origin) => json(aiCatalog(origin), { headers: DISCOVERY_CORS }),
+};
+
+/** Paths answered by handleDiscovery (test/routing.test.ts checks each against runWorkerFirst). */
+export const DISCOVERY_PATHS = Object.keys(ROUTES);
+
 /** Returns a response for discovery paths, or undefined if the path is not one of them. */
 export async function handleDiscovery(url: URL): Promise<Response | undefined> {
-	const origin = url.origin;
-	switch (url.pathname) {
-		case '/robots.txt':
-			return text(robotsTxt(origin), 'text/plain; charset=utf-8');
-		case '/sitemap.xml':
-			return text(sitemapXml(origin), 'application/xml; charset=utf-8');
-		case '/llms.txt':
-			return markdown(llmsTxt(origin), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
-		case '/llms-full.txt':
-			return markdown(llmsFullTxt(origin), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
-		case '/.well-known/api-catalog':
-			return text(JSON.stringify(apiCatalog(origin), null, 2), 'application/linkset+json; charset=utf-8', {
-				headers: { Link: `<${origin}/.well-known/api-catalog>; rel="api-catalog"` },
-			});
-		case '/.well-known/mcp/server-card.json':
-		case '/.well-known/mcp-server-card':
-		case '/mcp/server-card':
-			return json(mcpServerCard(origin), { headers: DISCOVERY_CORS });
-		case '/.well-known/agent-skills/index.json':
-			return json(await agentSkillsIndex(origin), { headers: DISCOVERY_CORS });
-		case SKILL_PATH:
-			return markdown(skillMarkdown(origin));
-		case '/.well-known/ai-catalog.json':
-			return json(aiCatalog(origin), { headers: DISCOVERY_CORS });
-	}
-	return undefined;
+	const route = Object.hasOwn(ROUTES, url.pathname) ? ROUTES[url.pathname] : undefined;
+	return route ? route(url.origin) : undefined;
 }

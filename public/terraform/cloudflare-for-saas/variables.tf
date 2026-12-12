@@ -1,15 +1,8 @@
-# Cloudflare for SaaS - Input Variables
+# Cloudflare for SaaS - Input Variables (Provider v5)
 # https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/
-
-# =============================================================================
-# Authentication
-# =============================================================================
-
-variable "cloudflare_api_token" {
-  description = "Cloudflare API token with 'SSL and Certificates Edit' permission"
-  type        = string
-  sensitive   = true
-}
+#
+# Authentication is not a variable: export CLOUDFLARE_API_TOKEN before running Terraform.
+# The token needs SSL and Certificates Edit and DNS Edit on the SaaS zone.
 
 # =============================================================================
 # Zone Configuration
@@ -21,13 +14,13 @@ variable "zone_id" {
 }
 
 variable "fallback_subdomain" {
-  description = "Subdomain for the fallback origin (e.g., 'fallback' for fallback.example.com)"
+  description = "Subdomain for the fallback origin (e.g., 'fallback' for fallback.example.com). Leave empty to use the zone apex."
   type        = string
   default     = "fallback"
 }
 
 variable "fallback_origin_address" {
-  description = "IP address or hostname of your origin server"
+  description = "IPv4 address, IPv6 address, or hostname of your origin server"
   type        = string
 }
 
@@ -47,23 +40,20 @@ variable "custom_hostnames" {
     hostname = string # Customer's vanity domain (e.g., saas.customer.com)
 
     # SSL/TLS Configuration
-    ssl_method            = optional(string, "txt")        # Validation method: txt, http, email
-    ssl_type              = optional(string, "dv")         # Certificate type: dv (domain validated)
-    certificate_authority = optional(string, "google")     # CA: google, lets_encrypt, or empty for default
-    min_tls_version       = optional(string, "1.2")        # Minimum TLS: 1.0, 1.1, 1.2, 1.3
-    wildcard              = optional(bool, false)          # Enable wildcard certificate
+    ssl_method            = optional(string)               # Certificate validation (DCV) method: txt, http, email. Defaults to default_ssl_method
+    ssl_type              = optional(string, "dv")         # Certificate type: dv (domain validated) is the only option
+    certificate_authority = optional(string)               # Enterprise only: google, lets_encrypt, ssl_com. Null lets Cloudflare choose
+    min_tls_version       = optional(string)               # Minimum TLS: 1.0, 1.1, 1.2, 1.3. Defaults to default_min_tls_version
+    wildcard              = optional(bool, false)          # Enterprise only: add *.<hostname> to the certificate (needs TXT or Delegated DCV)
     bundle_method         = optional(string, "ubiquitous") # Bundle method: ubiquitous, optimal, force
 
     # Custom Origin (optional - overrides fallback origin)
-    custom_origin_server = optional(string, null) # Custom origin hostname
-    custom_origin_sni    = optional(string, null) # Custom SNI for origin
+    custom_origin_server = optional(string) # Hostname with a proxied record in your zone
+    custom_origin_sni    = optional(string) # SNI sent to the custom origin
 
-    # Custom Metadata (optional - accessible in Workers/WAF rules)
-    # Note: Terraform only supports string keys and values for custom_metadata
+    # Custom Metadata (optional, paid Enterprise add-on - accessible in Workers and rule expressions)
+    # Terraform supports string keys and values only
     custom_metadata = optional(map(string), {})
-
-    # Wait for active status before completing
-    wait_for_ssl_pending_validation = optional(bool, false)
   }))
   default = {}
 }
@@ -73,7 +63,7 @@ variable "custom_hostnames" {
 # =============================================================================
 
 variable "default_ssl_method" {
-  description = "Default SSL validation method for custom hostnames"
+  description = "Default certificate validation (DCV) method for custom hostnames. txt issues the certificate before the customer changes DNS; http only after."
   type        = string
   default     = "txt"
 
@@ -84,13 +74,13 @@ variable "default_ssl_method" {
 }
 
 variable "default_certificate_authority" {
-  description = "Default Certificate Authority (google, lets_encrypt, or empty for default)"
+  description = "Default certificate authority (Enterprise only): google, lets_encrypt, ssl_com, or empty to let Cloudflare choose"
   type        = string
-  default     = "google"
+  default     = ""
 
   validation {
-    condition     = contains(["google", "lets_encrypt", ""], var.default_certificate_authority)
-    error_message = "Certificate authority must be: google, lets_encrypt, or empty string"
+    condition     = contains(["", "google", "lets_encrypt", "ssl_com"], var.default_certificate_authority)
+    error_message = "Certificate authority must be: google, lets_encrypt, ssl_com, or an empty string"
   }
 }
 
@@ -110,13 +100,7 @@ variable "default_min_tls_version" {
 # =============================================================================
 
 variable "enable_cname_target_dns" {
-  description = "Create the wildcard CNAME record for CNAME target"
+  description = "Create the wildcard and base DNS records for the CNAME target"
   type        = bool
   default     = true
-}
-
-variable "tags" {
-  description = "Tags to apply to resources (for organization)"
-  type        = map(string)
-  default     = {}
 }

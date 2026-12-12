@@ -7,7 +7,7 @@
 
 output "zone_id" {
   description = "The Zone ID"
-  value       = data.cloudflare_zone.main.zone_id
+  value       = local.zone_id
 }
 
 output "zone_name" {
@@ -76,7 +76,7 @@ output "configuration_summary" {
   description = "Summary of the Cloudflare configuration"
   value = {
     domain          = var.domain
-    zone_id         = data.cloudflare_zone.main.zone_id
+    zone_id         = local.zone_id
     ssl_mode        = var.ssl_mode
     min_tls_version = var.min_tls_version
     security_level  = var.security_level

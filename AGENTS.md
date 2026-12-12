@@ -30,7 +30,7 @@ Guidance for AI coding agents and people working on this repository. Read this b
 
 | File | Holds |
 | --- | --- |
-| `cloudflare.config.ts` | The Worker: name, entrypoint, compatibility date and flags, custom domain, assets routing, observability, bindings (`env.ASSETS`). Uses camelCase keys. |
+| `cloudflare.config.ts` | The Worker: name, entrypoint, compatibility date and flags, custom domain, assets routing, observability, bindings (`env.ASSETS`). Uses camelCase keys. Imports `runWorkerFirst` from `src/routes/worker-first.ts` (the `.ts` extension is required: Node loads this file natively). |
 | `wrangler.config.ts` | Build and dev settings for the bundler: `assetsDirectory: ./public`, `uploadSourceMaps`, `dev.port`. |
 | `vitest.config.ts` | `cloudflareTest({ config: true })`, which reads `cloudflare.config.ts`. It also sets `miniflare.assets.directory`, because the plugin does not read `wrangler.config.ts` and would otherwise drop the `ASSETS` binding. |
 | `public/_headers` | Security headers, the CSP and caching rules for static files served without the Worker. |
@@ -41,14 +41,16 @@ There is no `wrangler.jsonc` any more. Look up keys in the [Config Explorer](htt
 
 `assets.notFoundHandling: '404-page'` means that any path with no matching file in `./public` gets `404.html` from the assets layer. **The Worker never sees that request** unless the path is listed in `assets.runWorkerFirst`.
 
-**When you add a route to `src/index.ts`, add its pattern to `runWorkerFirst`**; otherwise it works in no environment and returns the 404 page. The test suite catches this for existing routes.
+**When you add a route to `src/index.ts`, add its pattern to `RUN_WORKER_FIRST` in `src/routes/worker-first.ts`**; otherwise it works in no environment and returns the 404 page.
+
+The request-level tests call the Worker directly and skip the assets layer, so they cannot catch a missing pattern. `test/routing.test.ts` checks the list instead: every path the Worker answers must match a pattern, and static files must not. Discovery paths come from `DISCOVERY_PATHS` and API paths from the OpenAPI document automatically; a new kind of route needs adding to `WORKER_PATHS` in that test.
 
 ## Architecture
 
 ```
 src/
   index.ts              Thin router; try/catch with a structured JSON error log
-  http.ts               Shared headers (CSP, CORS, Content-Signal), json(), markdown(), Accept parsing, escapeHtml()
+  http.ts               Shared headers (CSP, CORS, Content-Signal), json(), markdown(), withHeaders() (drops the shell's ETag), Accept parsing, escapeHtml()
   types.ts              Content model: MigrationStep, Checkpoint, StepAlert, StepCommand, FlowNode
   guides/
     registry.ts         GUIDE_CATEGORIES (metadata plus steps), listPublicGuides(), getGuideBySlug()
@@ -58,7 +60,8 @@ src/
   routes/
     pages.ts            "/" and "/guide/:slug": the HTML shell plus HTMLRewriter, or Markdown; 404s
     api.ts              /api/* JSON (GET and HEAD only)
-    discovery.ts        robots, sitemap, llms, and the /.well-known/* agent documents
+    discovery.ts        robots, sitemap, llms, and the /.well-known/* agent documents (route table; exports DISCOVERY_PATHS)
+    worker-first.ts     RUN_WORKER_FIRST: paths the assets layer hands to the Worker
   mcp.ts                Stateless read-only MCP server (createMcpHandler + McpServer)
   openapi.ts            Hand-written OpenAPI 3.1 document
   agent-skill.ts        SKILL.md text
@@ -69,7 +72,7 @@ public/
   js/guide.js           Guide UI (ES module): renders steps from /api/steps/:slug
   js/webmcp.js          WebMCP tools, registered only when the browser supports them
   img/, terraform/      Step screenshots and downloadable Terraform files
-test/                   Vitest in workerd: API, pages, discovery, MCP, content checks
+test/                   Vitest in workerd: API, pages, discovery, MCP, routing (runWorkerFirst), content checks
 ```
 
 Request order in `src/index.ts`:
@@ -109,13 +112,14 @@ Every surface picks the guide up automatically. Add `draft: true` to keep it rea
 | Field | Notes |
 | --- | --- |
 | `id` | Unique within the guide; the tests enforce this. |
-| `checkpoints[]` | Each needs `id`, `label`, `optional` and `completed: false`. Every step needs at least one checkpoint. Required checkpoints gate the Next button. |
+| `checkpoints[]` | Each needs `id`, `label`, `optional` and `completed: false`. Every step needs at least one checkpoint. Required checkpoints gate the Next button, so only mark a checkpoint required if every reader can complete it (not plan-specific features). |
 | `alerts[]` | `{ type: 'info' \| 'warning', title, body }`. `body` uses an inline-Markdown subset only: `**bold**`, `*italic*`, `` `code` ``, `[text](https://…)` and line breaks. **No raw HTML.** Placeholders like `<hostname>` must sit inside code spans. Links must be https (the tests enforce this). |
 | `commands[]` | `{ title?, language: 'bash' \| 'text', code }`. `code` is plain text and is escaped on output. |
 | `flow[]` | Request-flow chips: `{ label, role, note? }`. |
-| `documentation[]` | Official https doc URLs. |
-| `dashboardLink`, `images[]`, `terraformFiles[]` | Image and Terraform paths must exist under `public/` (the tests check this). |
-| `countsTowardProgress: false` | For wholly optional steps. |
+| `description`, checkpoint `label` | Plain text. Both go into the Markdown output as-is, so write placeholders as `{hostname}`, never `<hostname>` (the tests enforce this). |
+| `documentation[]` | Official https doc URLs. Use the current URL, not one that redirects. |
+| `dashboardLink`, `images[]`, `terraformFiles[]` | Image and Terraform paths must exist under `public/` (the tests check this). Terraform templates use the Cloudflare provider v5 (`~> 5.30`); the UI and Markdown label them as v5. |
+| `countsTowardProgress: false` | For wholly optional steps. A step with this flag, or with "(Optional" in its title, may have no required checkpoints (the tests enforce this). |
 
 ### Progress and saved state
 
@@ -158,7 +162,7 @@ Progress is stored in each visitor's browser (`localStorage`) under `cf-guide-st
 - **Secrets:** none are needed today. If one is, use `cf` secrets and never commit `.dev.vars` or `.env`.
 
 **Correctness**
-- **Routes:** a new Worker route needs an entry in `runWorkerFirst`; see [the routing rule](#routing-rule-that-is-easy-to-break).
+- **Routes:** a new Worker route needs an entry in `RUN_WORKER_FIRST` and, if `test/routing.test.ts` cannot derive it, in that test's `WORKER_PATHS`; see [the routing rule](#routing-rule-that-is-easy-to-break).
 - **Compatibility date:** bump it periodically in `cloudflare.config.ts` and run `npm run check`.
 - **Generated types:** after changing bindings, run `npm run types`. `.cloudflare/` is gitignored.
 - **Tests:** add one when you add a route, a discovery document or a content rule.

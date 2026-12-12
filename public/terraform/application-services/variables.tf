@@ -1,7 +1,9 @@
-# Cloudflare Application Services - Variables (Provider v5.17+)
+# Cloudflare Application Services - Variables (Provider v5.30+)
 # Enterprise-Optimized Configuration
 #
 # Input variables for configuring Cloudflare resources with Enterprise best practices.
+# Provider v5 migration guide:
+# https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/guides/version-5-migration
 #
 # Authentication Best Practice:
 # Use the CLOUDFLARE_API_TOKEN environment variable for authentication.
@@ -27,7 +29,7 @@
 # =============================================================================
 
 variable "cloudflare_account_id" {
-  description = "Cloudflare Account ID (find at: dash.cloudflare.com)"
+  description = "Cloudflare Account ID that owns the zone (used to look up the zone by name)"
   type        = string
 }
 
@@ -140,7 +142,7 @@ variable "enable_owasp_ruleset" {
 # =============================================================================
 
 variable "enable_tiered_cache" {
-  description = "Enable Tiered Cache for improved cache hit rates"
+  description = "Enable Smart Tiered Cache for improved cache hit rates"
   type        = bool
   default     = true
 }

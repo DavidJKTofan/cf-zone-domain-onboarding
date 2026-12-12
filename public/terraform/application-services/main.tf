@@ -4,11 +4,11 @@
 # This configuration aligns with the Zero-Downtime Domain Migration Guide
 # and implements Cloudflare Enterprise Best Practices.
 #
-# IMPORTANT: This uses Cloudflare Terraform Provider v5 (v5.17.0+)
-# v5 has breaking changes from v4 - see migration guide:
-# https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/guides/version-5-upgrade
+# IMPORTANT: This uses Cloudflare Terraform Provider v5 (v5.30+)
+# v5 has breaking changes from v4 - see the v5 migration guide:
+# https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/guides/version-5-migration
 #
-# DEPRECATION NOTES (v5.17+):
+# DEPRECATION NOTES (v5):
 # - 'minify' setting has been REMOVED - use CI/CD pipeline minification instead
 # - 'mirage' is deprecated - use Polish or Image Resizing instead
 #
@@ -34,7 +34,7 @@ terraform {
   required_providers {
     cloudflare = {
       source  = "cloudflare/cloudflare"
-      version = ">= 5.17" # Use v5.17+ - minify setting removed, zone_setting stabilized
+      version = "~> 5.30" # Any v5 release from 5.30 on; v6 needs a deliberate upgrade
     }
   }
 
@@ -70,6 +70,10 @@ locals {
   managed_ruleset_id     = "efb7b8c949ac4650a09736fc376e9aee" # Cloudflare Managed Ruleset
   owasp_ruleset_id       = "4814384a9e5d4991b9815dcfc25d2f1f" # OWASP Core Ruleset
   owasp_anomaly_score_id = "6179ae15870a4bb7b2d480d4843b323c" # OWASP Anomaly Score rule
+
+  # Zone ID used by every resource. In v5 the data source's read-only `id` is always set,
+  # including when the zone is looked up with `filter`.
+  zone_id = data.cloudflare_zone.main.id
 }
 
 # =============================================================================
@@ -77,9 +81,14 @@ locals {
 # =============================================================================
 
 # Get zone details (zone must already exist in Cloudflare)
+# v5: name and account are wrapped in `filter`. Scoping to the account avoids matching
+# a zone with the same name in another account the token can read.
 data "cloudflare_zone" "main" {
   filter = {
     name = var.domain
+    account = {
+      id = var.cloudflare_account_id
+    }
   }
 }
 
@@ -90,28 +99,28 @@ data "cloudflare_zone" "main" {
 
 # SSL/TLS Mode
 resource "cloudflare_zone_setting" "ssl" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "ssl"
   value      = var.ssl_mode
 }
 
 # Minimum TLS Version
 resource "cloudflare_zone_setting" "min_tls_version" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "min_tls_version"
   value      = var.min_tls_version
 }
 
 # TLS 1.3
 resource "cloudflare_zone_setting" "tls_1_3" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "tls_1_3"
   value      = "on"
 }
 
 # Always Use HTTPS
 resource "cloudflare_zone_setting" "always_use_https" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "always_use_https"
   value      = "on"
 }
@@ -120,42 +129,42 @@ resource "cloudflare_zone_setting" "always_use_https" {
 # Enterprise Note: OFF is recommended - better to fix mixed content at source/CMS
 # than rely on edge rewriting. Can hide bad coding practices.
 resource "cloudflare_zone_setting" "automatic_https_rewrites" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "automatic_https_rewrites"
   value      = var.automatic_https_rewrites ? "on" : "off"
 }
 
 # Security Level
 resource "cloudflare_zone_setting" "security_level" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "security_level"
   value      = var.security_level
 }
 
 # Browser Check
 resource "cloudflare_zone_setting" "browser_check" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "browser_check"
   value      = "on"
 }
 
 # Brotli Compression
 resource "cloudflare_zone_setting" "brotli" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "brotli"
   value      = "on"
 }
 
 # Early Hints
 resource "cloudflare_zone_setting" "early_hints" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "early_hints"
   value      = "on"
 }
 
 # HTTP/3
 resource "cloudflare_zone_setting" "http3" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "http3"
   value      = "on"
 }
@@ -165,21 +174,21 @@ resource "cloudflare_zone_setting" "http3" {
 # Must be OFF for banks, SaaS, login sites, or any security-sensitive applications
 # Only safe for static content sites (blogs, media)
 resource "cloudflare_zone_setting" "zero_rtt" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "0rtt"
   value      = var.enable_0rtt ? "on" : "off"
 }
 
 # WebSockets
 resource "cloudflare_zone_setting" "websockets" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "websockets"
   value      = "on"
 }
 
 # Browser Cache TTL
 resource "cloudflare_zone_setting" "browser_cache_ttl" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "browser_cache_ttl"
   value      = var.browser_cache_ttl
 }
@@ -189,28 +198,28 @@ resource "cloudflare_zone_setting" "browser_cache_ttl" {
 # looks worse than a clean branded maintenance page for Enterprise brands.
 # Only enable for news/content sites that must stay up at all costs.
 resource "cloudflare_zone_setting" "always_online" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "always_online"
   value      = var.enable_always_online ? "on" : "off"
 }
 
 # Email Obfuscation
 resource "cloudflare_zone_setting" "email_obfuscation" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "email_obfuscation"
   value      = "on"
 }
 
 # IP Geolocation
 resource "cloudflare_zone_setting" "ip_geolocation" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "ip_geolocation"
   value      = "on"
 }
 
 # Opportunistic Onion
 resource "cloudflare_zone_setting" "opportunistic_onion" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "opportunistic_onion"
   value      = "on"
 }
@@ -237,7 +246,7 @@ resource "cloudflare_zone_setting" "opportunistic_onion" {
 resource "cloudflare_zone_setting" "origin_error_page_pass_thru" {
   count = var.enable_origin_error_page_pass_thru ? 1 : 0
 
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "origin_error_page_pass_thru"
   value      = "on"
 }
@@ -248,7 +257,7 @@ resource "cloudflare_zone_setting" "origin_error_page_pass_thru" {
 resource "cloudflare_zone_setting" "sort_query_string" {
   count = var.enable_sort_query_string ? 1 : 0
 
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "sort_query_string_for_cache"
   value      = "on"
 }
@@ -256,7 +265,7 @@ resource "cloudflare_zone_setting" "sort_query_string" {
 # HTTP/2 (Enterprise Performance)
 # Essential for modern performance - multiplexing support
 resource "cloudflare_zone_setting" "http2" {
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "http2"
   value      = "on"
 }
@@ -267,7 +276,7 @@ resource "cloudflare_zone_setting" "http2" {
 resource "cloudflare_zone_setting" "h2_prioritization" {
   count = var.enable_h2_prioritization ? 1 : 0
 
-  zone_id    = data.cloudflare_zone.main.zone_id
+  zone_id    = local.zone_id
   setting_id = "h2_prioritization"
   value      = "on"
 }

@@ -496,7 +496,7 @@ curl -sI https://yourdomain.com | grep -i "cf-ray"
             'https://developers.cloudflare.com/terraform/tutorial/',
             'https://developers.cloudflare.com/terraform/advanced-topics/best-practices/',
             'https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs',
-            'https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/guides/version-5-upgrade',
+            'https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/guides/version-5-migration',
             'https://github.com/cloudflare/cf-terraforming',
             'https://github.com/Mastercard/terraform-provider-restapi',
         ],

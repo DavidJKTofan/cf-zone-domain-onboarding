@@ -45,8 +45,17 @@ describe('MCP server (/mcp)', () => {
 	});
 
 	it('search_guides finds steps by keyword', async () => {
+		// Assert on a matching step, not on the query: the "no results" message repeats the query too.
 		const res = await mcp('tools/call', { name: 'search_guides', arguments: { query: 'DNSSEC' } });
-		expect(text(res.result).toLowerCase()).toContain('dnssec');
+		const out = text(res.result);
+		expect(out).toMatch(/^Steps matching "DNSSEC"/);
+		expect(out).toContain('Handle DNSSEC Before Converting');
+		expect(out).toContain('get_step slug="zero-downtime-migration"');
+	});
+
+	it('search_guides reports when nothing matches', async () => {
+		const res = await mcp('tools/call', { name: 'search_guides', arguments: { query: 'zzqqxx' } });
+		expect(text(res.result)).toMatch(/^No steps match "zzqqxx"/);
 	});
 
 	it('unknown slugs return a tool error, not a crash', async () => {

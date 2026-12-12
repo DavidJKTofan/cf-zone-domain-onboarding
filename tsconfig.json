@@ -23,6 +23,8 @@
 
     /* Disable emitting files from a compilation. */
 		"noEmit": true,
+    /* cloudflare.config.ts is loaded by Node directly, so its relative imports need the .ts extension. */
+		"allowImportingTsExtensions": true,
 
     /* Ensure that each file can be safely transpiled without relying on other imports. */
 		"isolatedModules": true,

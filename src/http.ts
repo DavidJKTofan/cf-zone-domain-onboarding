@@ -56,9 +56,16 @@ export function markdown(body: string, init: Init = {}): Response {
 	});
 }
 
-/** Copy a response (for example from env.ASSETS) so its headers can be changed. */
+/**
+ * Copy a response (for example from env.ASSETS) so its headers can be changed.
+ * Drops ETag and Last-Modified: they describe the static shell, not the page the Worker
+ * built from it, so every guide would otherwise share one validator that does not change
+ * when the guide content does.
+ */
 export function withHeaders(response: Response, headers: Record<string, string>, status?: number): Response {
 	const out = new Response(response.body, { status: status ?? response.status, statusText: response.statusText, headers: response.headers });
+	out.headers.delete('ETag');
+	out.headers.delete('Last-Modified');
 	for (const [k, v] of Object.entries(headers)) out.headers.set(k, v);
 	return out;
 }

@@ -6,6 +6,7 @@
  * Build and dev-server settings (assets directory, port) live in wrangler.config.ts.
  */
 import { bindings, defineConfig } from 'cf/config';
+import { RUN_WORKER_FIRST } from './src/routes/worker-first.ts';
 
 export default defineConfig({
 	worker: {
@@ -17,25 +18,10 @@ export default defineConfig({
 		// The Worker is the origin for this custom domain.
 		domains: ['onboarding.automatic-demo.com'],
 		assets: {
-			// Every path the Worker answers must be listed here. With
-			// notFoundHandling '404-page', a path that matches no file in ./public
-			// gets 404.html from the assets layer and never reaches the Worker.
-			// Paths that match a file are served directly without invoking the Worker.
-			runWorkerFirst: [
-				'/',
-				'/index.md',
-				'/guide',
-				'/guide/*',
-				'/api',
-				'/api/*',
-				'/mcp',
-				'/mcp/*',
-				'/.well-known/*',
-				'/robots.txt',
-				'/sitemap.xml',
-				'/llms.txt',
-				'/llms-full.txt',
-			],
+			// Every path the Worker answers must match one of these patterns, or the
+			// assets layer serves 404.html instead. The list lives in
+			// src/routes/worker-first.ts so test/routing.test.ts can check it.
+			runWorkerFirst: RUN_WORKER_FIRST,
 			htmlHandling: 'auto-trailing-slash',
 			notFoundHandling: '404-page',
 		},

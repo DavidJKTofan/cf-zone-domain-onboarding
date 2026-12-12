@@ -51,7 +51,7 @@ export const GUIDE_CATEGORIES: GuideCategory[] = [
 				icon: 'users',
 				estimatedDuration: '2-4 hours',
 				tags: ['saas', 'custom-hostnames', 'ssl', 'vanity-domains'],
-				version: '2026.2',
+				version: '2026.12',
 				steps: CLOUDFLARE_FOR_SAAS_STEPS,
 			},
 		],

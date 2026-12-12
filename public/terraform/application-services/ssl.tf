@@ -28,7 +28,7 @@
 # =============================================================================
 
 # resource "cloudflare_certificate_pack" "advanced" {
-#   zone_id               = data.cloudflare_zone.main.zone_id
+#   zone_id               = local.zone_id
 #   type                  = "advanced"
 #   hosts                 = [var.domain, "*.${var.domain}"]
 #   validation_method     = "txt"
@@ -38,25 +38,45 @@
 
 # =============================================================================
 # ORIGIN CA CERTIFICATE (Optional)
-# Uncomment to create an Origin CA certificate for your origin server
+# Uncomment to create an Origin CA certificate for your origin server.
+# v5: `csr` is required. This example generates the key and CSR with the
+# hashicorp/tls provider; the private key then lives in Terraform state, so
+# protect the state (or create the CSR outside Terraform and use file("origin.csr")).
 # =============================================================================
 
+# resource "tls_private_key" "origin" {
+#   algorithm = "RSA"
+#   rsa_bits  = 2048
+# }
+#
+# resource "tls_cert_request" "origin" {
+#   private_key_pem = tls_private_key.origin.private_key_pem
+#   subject {
+#     common_name = var.domain
+#   }
+#   dns_names = [var.domain, "*.${var.domain}"]
+# }
+#
 # resource "cloudflare_origin_ca_certificate" "main" {
+#   csr                = tls_cert_request.origin.cert_request_pem
 #   hostnames          = [var.domain, "*.${var.domain}"]
 #   request_type       = "origin-rsa"
-#   requested_validity = 5475  # 15 years
-#   
-#   # Provide your CSR, or omit to let Cloudflare generate
-#   # csr = file("origin.csr")
+#   requested_validity = 5475 # 15 years
 # }
 
 # =============================================================================
 # AUTHENTICATED ORIGIN PULLS (mTLS)
-# Uncomment to enable mTLS between Cloudflare and your origin
+# Uncomment to enable zone-level mTLS between Cloudflare and your origin.
+# v5: zone-level on/off is cloudflare_authenticated_origin_pulls_settings;
+# cloudflare_authenticated_origin_pulls now configures per-hostname AOP.
+# Upload your own client certificate (cloudflare_authenticated_origin_pulls_certificate)
+# first: the default Cloudflare certificate is shared by all Cloudflare customers, so it
+# only proves the request came from Cloudflare, not from your zone.
+# Roll out with optional client-certificate verification at the origin, then require it.
 # =============================================================================
 
-# resource "cloudflare_authenticated_origin_pulls" "main" {
-#   zone_id = data.cloudflare_zone.main.zone_id
+# resource "cloudflare_authenticated_origin_pulls_settings" "main" {
+#   zone_id = local.zone_id
 #   enabled = true
 # }
 
@@ -66,7 +86,7 @@
 # =============================================================================
 
 # resource "cloudflare_hostname_tls_setting" "example" {
-#   zone_id    = data.cloudflare_zone.main.zone_id
+#   zone_id    = local.zone_id
 #   hostname   = "secure.${var.domain}"
 #   setting_id = "min_tls_version"  # v5: renamed from 'setting'
 #   value      = "1.3"

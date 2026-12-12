@@ -259,10 +259,10 @@ traceroute 10.0.0.1`,
         id: 'gateway-dns',
         title: 'Configure Gateway DNS Policies',
         description:
-            'Set up DNS filtering policies to block malicious domains, restrict content categories, and control DNS resolution. Follow naming convention: <Source>-<Protocol>-<Destination>-<Purpose> (e.g., "AllUsers-DNS-Malware-Block"). Recommended order: 1) Whitelist trusted domains, 2) Block security categories, 3) Block content categories, 4) Block applications, 5) Block geo-restricted IPs, 6) TLD blacklist, 7) Phishing regex, 8) IP blacklist, 9) Domain blacklist.',
+            'Set up DNS filtering policies to block malicious domains, restrict content categories, and control DNS resolution. Follow naming convention: {Source}-{Protocol}-{Destination}-{Purpose} (e.g., "AllUsers-DNS-Malware-Block"). Recommended order: 1) Whitelist trusted domains, 2) Block security categories, 3) Block content categories, 4) Block applications, 5) Block geo-restricted IPs, 6) TLD blacklist, 7) Phishing regex, 8) IP blacklist, 9) Domain blacklist.',
         estimatedTime: '30 minutes - 1 hour',
         checkpoints: [
-            { id: 'policy-naming-convention', label: 'Policy naming convention applied: <Source>-<Protocol>-<Destination>-<Purpose>', completed: false, optional: false },
+            { id: 'policy-naming-convention', label: 'Policy naming convention applied: {Source}-{Protocol}-{Destination}-{Purpose}', completed: false, optional: false },
             { id: 'dns-whitelist-created', label: 'Corporate/trusted domains whitelist policy created (Priority 1)', completed: false, optional: false },
             { id: 'security-categories-blocked', label: 'All security threat categories blocked (malware, phishing, C2)', completed: false, optional: false },
             { id: 'content-categories-configured', label: 'Content filtering categories configured (Questionable, Security Risks)', completed: false, optional: false },

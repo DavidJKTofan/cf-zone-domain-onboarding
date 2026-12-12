@@ -13,7 +13,7 @@
 # =============================================================================
 
 # resource "cloudflare_ruleset" "redirects" {
-#   zone_id     = data.cloudflare_zone.main.zone_id
+#   zone_id     = local.zone_id
 #   name        = "Redirect Rules"
 #   description = "URL redirects"
 #   kind        = "zone"
@@ -44,7 +44,7 @@
 # =============================================================================
 
 # resource "cloudflare_ruleset" "rewrites" {
-#   zone_id     = data.cloudflare_zone.main.zone_id
+#   zone_id     = local.zone_id
 #   name        = "URL Rewrites"
 #   description = "URL rewrite rules"
 #   kind        = "zone"
@@ -74,7 +74,7 @@
 # =============================================================================
 
 # resource "cloudflare_ruleset" "headers" {
-#   zone_id     = data.cloudflare_zone.main.zone_id
+#   zone_id     = local.zone_id
 #   name        = "Header Modifications"
 #   description = "HTTP header modifications"
 #   kind        = "zone"
@@ -105,21 +105,22 @@
 # =============================================================================
 
 # resource "cloudflare_ruleset" "config" {
-#   zone_id     = data.cloudflare_zone.main.zone_id
+#   zone_id     = local.zone_id
 #   name        = "Configuration Rules"
 #   description = "Per-request settings"
 #   kind        = "zone"
 #   phase       = "http_config_settings"
 #
 #   # v5: rules as list of objects
+#   # To bypass the cache, use a cache rule (cache.tf) instead: set_config has no `cache` option.
 #   rules = [
 #     {
 #       action = "set_config"
 #       action_parameters = {
-#         cache = false
+#         security_level = "high"
 #       }
 #       expression  = "http.request.uri.path matches \"^/admin\""
-#       description = "Bypass cache for admin"
+#       description = "Higher security level for admin"
 #       enabled     = true
 #     }
 #   ]

@@ -4,7 +4,7 @@
 
 // Saved progress is keyed by step/checkpoint position. When a guide's steps or checkpoints are
 // reordered, bump its version here so old progress is not applied to the wrong checkboxes.
-const STATE_VERSIONS = { 'zero-downtime-migration': 2 };
+const STATE_VERSIONS = { 'zero-downtime-migration': 2, 'cloudflare-for-saas': 2 };
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (value) =>

@@ -12,7 +12,7 @@
 # =============================================================================
 
 resource "cloudflare_managed_transforms" "main" {
-  zone_id = data.cloudflare_zone.main.zone_id
+  zone_id = local.zone_id
 
   # v5: managed_request_headers is now a list of objects
   managed_request_headers = [
@@ -44,7 +44,7 @@ resource "cloudflare_managed_transforms" "main" {
 # =============================================================================
 
 # resource "cloudflare_ruleset" "security_headers" {
-#   zone_id     = data.cloudflare_zone.main.zone_id
+#   zone_id     = local.zone_id
 #   name        = "Security Headers"
 #   description = "Add security headers to responses"
 #   kind        = "zone"

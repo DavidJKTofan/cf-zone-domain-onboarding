@@ -17,7 +17,7 @@ resource "cloudflare_dns_record" "main" {
     "${record.name}_${record.type}_${idx}" => record
   }
 
-  zone_id = data.cloudflare_zone.main.zone_id
+  zone_id = local.zone_id
   name    = each.value.name # Must be full FQDN in v5
   type    = each.value.type
   content = each.value.content # v5: 'value' renamed to 'content'
@@ -36,7 +36,7 @@ resource "cloudflare_dns_record" "mx" {
     "${record.name}_mx_${record.priority}_${idx}" => record
   }
 
-  zone_id  = data.cloudflare_zone.main.zone_id
+  zone_id  = local.zone_id
   name     = each.value.name # Full FQDN
   type     = "MX"
   content  = each.value.content # v5: 'value' renamed to 'content'
@@ -56,7 +56,7 @@ resource "cloudflare_dns_record" "txt" {
     "${record.name}_txt_${idx}" => record
   }
 
-  zone_id = data.cloudflare_zone.main.zone_id
+  zone_id = local.zone_id
   name    = each.value.name # Full FQDN
   type    = "TXT"
   content = each.value.content # v5: 'value' renamed to 'content'

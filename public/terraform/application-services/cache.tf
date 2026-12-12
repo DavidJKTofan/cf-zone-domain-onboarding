@@ -2,29 +2,28 @@
 # Caching rules and settings
 #
 # IMPORTANT v5 CHANGES:
-# - cloudflare_tiered_cache: 'cache_type' is now 'value'
+# - cloudflare_tiered_cache: 'cache_type' is now 'value' ("on" or "off")
 # - Ruleset syntax changes (blocks → nested attributes)
 
 # =============================================================================
-# TIERED CACHE
-# v5: cache_type → value, accepts "on" or "off" string
+# SMART TIERED CACHE
+# v5: cloudflare_tiered_cache turns Smart Tiered Cache topology on or off.
+# The separate cloudflare_argo_tiered_caching resource is the Tiered Cache on/off switch.
 # =============================================================================
 
 resource "cloudflare_tiered_cache" "main" {
   count = var.enable_tiered_cache ? 1 : 0
 
-  zone_id = data.cloudflare_zone.main.zone_id
-  value   = "on" # v5: accepts "on" or "off" (not boolean)
+  zone_id = local.zone_id
+  value   = "on" # v5: "on" or "off" (string, not boolean)
 }
-
-# Note: For Smart Tiered Cache (Enterprise), use value = "smart"
 
 # =============================================================================
 # CACHE RULES (Examples - uncomment and customize)
 # =============================================================================
 
 # resource "cloudflare_ruleset" "cache" {
-#   zone_id     = data.cloudflare_zone.main.zone_id
+#   zone_id     = local.zone_id
 #   name        = "Cache Rules"
 #   description = "Custom cache rules"
 #   kind        = "zone"
@@ -67,7 +66,7 @@ resource "cloudflare_tiered_cache" "main" {
 # =============================================================================
 
 # resource "cloudflare_zone_cache_reserve" "main" {
-#   zone_id = data.cloudflare_zone.main.zone_id
+#   zone_id = local.zone_id
 #   value   = "on"  # v5: 'enabled = true' is now 'value = "on"'
 # }
 

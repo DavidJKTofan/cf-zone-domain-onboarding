@@ -1,6 +1,6 @@
 # Cloudflare for SaaS - Terraform Templates
 
-Terraform configuration for managing Cloudflare for SaaS (Custom Hostnames).
+Terraform configuration for managing Cloudflare for SaaS (Custom Hostnames), using the Cloudflare Terraform provider v5.
 
 ## Overview
 
@@ -34,10 +34,20 @@ This Terraform configuration automates the setup and management of:
 
 ## Prerequisites
 
-1. **Cloudflare Account** with an active zone (Enterprise for full features)
-2. **API Token** with "SSL and Certificates Edit" permission
-3. **Terraform** >= 1.0.0
-4. **Cloudflare Provider** ~> 4.0
+1. **Cloudflare Account** with an active zone. Cloudflare for SaaS is available on all plans; custom metadata, certificate authority choice and wildcard certificates need Enterprise.
+2. **API Token** with "SSL and Certificates Edit" and "DNS Edit" permissions on the zone, exported as `CLOUDFLARE_API_TOKEN`
+3. **Terraform** >= 1.8 (needed for the `moved` blocks used when upgrading from v4)
+4. **Cloudflare Provider** ~> 5.30
+
+## Upgrading from the v4 templates
+
+Earlier versions of these files used provider v4 (`cloudflare_record`, `ssl { ... }` blocks). To upgrade an existing workspace:
+
+1. Replace your `.tf` files with these and run `terraform init -upgrade`.
+2. Remove `cloudflare_api_token` and `tags` from your `terraform.tfvars`, and export `CLOUDFLARE_API_TOKEN` instead.
+3. Run `terraform plan`. The `moved` blocks in `fallback-origin.tf` move the DNS records to `cloudflare_dns_record`, and the provider upgrades the state of the other resources automatically. Expect no replacements; if the plan shows any, stop and check the migration guide.
+
+Full details: [Cloudflare provider v5 migration guide](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/guides/version-5-migration).
 
 ## Quick Start
 
@@ -49,10 +59,10 @@ cd terraform/cloudflare-for-saas
 cp terraform.tfvars.example terraform.tfvars
 
 # 3. Edit with your values
-# - Set your API token
 # - Set your Zone ID
 # - Configure fallback origin
 # - Add custom hostnames
+export CLOUDFLARE_API_TOKEN="your-api-token"
 
 # 4. Initialize Terraform
 terraform init
@@ -68,10 +78,10 @@ terraform apply
 
 | File | Description |
 |------|-------------|
-| `main.tf` | Provider configuration and data sources |
+| `main.tf` | Provider configuration (v5) and zone data source |
 | `variables.tf` | Input variable definitions |
 | `outputs.tf` | Output values (IDs, validation records, instructions) |
-| `fallback-origin.tf` | Fallback origin and CNAME target DNS records |
+| `fallback-origin.tf` | Fallback origin and CNAME target DNS records, `moved` blocks for v4 upgrades |
 | `custom-hostnames.tf` | Custom hostname resources |
 | `terraform.tfvars.example` | Example variable values |
 
@@ -81,7 +91,6 @@ terraform apply
 
 | Variable | Description |
 |----------|-------------|
-| `cloudflare_api_token` | API token with SSL/Certificates Edit permission |
 | `zone_id` | Cloudflare Zone ID |
 | `fallback_origin_address` | IP or hostname of your origin server |
 
@@ -89,11 +98,12 @@ terraform apply
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `fallback_subdomain` | `"fallback"` | Subdomain for fallback origin |
+| `fallback_subdomain` | `"fallback"` | Subdomain for fallback origin (`""` uses the zone apex) |
 | `cname_target_subdomain` | `"customers"` | Subdomain for CNAME target |
-| `default_ssl_method` | `"txt"` | Default validation method |
-| `default_certificate_authority` | `"google"` | Default CA |
+| `default_ssl_method` | `"txt"` | Default certificate validation method |
+| `default_certificate_authority` | `""` | Default CA (Enterprise only; empty lets Cloudflare choose) |
 | `default_min_tls_version` | `"1.2"` | Default minimum TLS |
+| `enable_cname_target_dns` | `true` | Create the CNAME target DNS records |
 
 ### Custom Hostnames
 
@@ -101,16 +111,16 @@ terraform apply
 custom_hostnames = {
   "customer-key" = {
     hostname              = "app.customer.com"
-    ssl_method            = "txt"           # txt, http, email
-    ssl_type              = "dv"            # dv (domain validated)
-    certificate_authority = "google"        # google, lets_encrypt
+    ssl_method            = "txt"           # Certificate validation: txt, http, email
     min_tls_version       = "1.2"           # 1.0, 1.1, 1.2, 1.3
-    wildcard              = false           # Enable wildcard cert
     custom_origin_server  = null            # Optional custom origin
-    custom_metadata = {
-      customer_id = "cust_123"
-      plan        = "enterprise"
-    }
+    # Enterprise only:
+    # certificate_authority = "google"      # google, lets_encrypt, ssl_com
+    # wildcard              = false         # Add *.<hostname> to the certificate
+    # custom_metadata = {
+    #   customer_id = "cust_123"
+    #   plan        = "enterprise"
+    # }
   }
 }
 ```
@@ -121,9 +131,10 @@ After `terraform apply`, you'll receive:
 
 - **Fallback origin hostname and status**
 - **CNAME target for customer DNS**
-- **Custom hostname IDs and SSL status**
+- **Custom hostname IDs and hostname status**
+- **Hostname validation records** (`ownership_verification`) per custom hostname
 - **Customer DNS instructions**
-- **Helpful CLI commands**
+- **Helpful CLI commands**, including the API call that returns certificate status and certificate validation records: provider v5 does not expose those
 
 ## Customer Onboarding Workflow
 
@@ -148,17 +159,29 @@ terraform apply
 
 ### 3. Share Validation Records
 
+Each custom hostname needs two validations, with separate tokens:
+
+- **Hostname validation** (`ownership_verification`): sets the hostname status.
+- **Certificate validation** (`ssl.validation_records`): lets the certificate authority issue the certificate.
+
 ```bash
-# Get validation records from output
+# Hostname validation records
 terraform output custom_hostname_validation_records
+
+# Certificate status and certificate validation records (not exposed by provider v5)
+curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/custom_hostnames?hostname=app.newcustomer.com" \
+  -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+  | jq '.result[0] | {status, ownership_verification, ssl_status: .ssl.status, validation_records: .ssl.validation_records}'
 ```
 
 ### 4. Customer Adds DNS Records
 
 Customer adds:
-1. **TXT record** for validation: `_cf-custom-hostname.app.newcustomer.com`
-2. **CNAME record** for traffic: `app.newcustomer.com → newcustomer.customers.example.com`
-3. **(Optional) Delegated DCV**: `_acme-challenge.app.newcustomer.com → app.newcustomer.com.dcv.cloudflare.com`
+1. **Hostname pre-validation (TXT)**: `_cf-custom-hostname.app.newcustomer.com` with the `ownership_verification` value
+2. **Certificate validation**, either TXT records at `_acme-challenge.app.newcustomer.com` with the `ssl.validation_records` values, or **Delegated DCV**: a CNAME from `_acme-challenge.app.newcustomer.com` to `app.newcustomer.com.<hostname from "DCV Delegation for Custom Hostnames" on the Custom Hostnames page>`
+3. **CNAME record** for traffic, once both statuses are Active: `app.newcustomer.com → newcustomer.customers.example.com`
+
+Pre-validation does not work when the customer's own zone is on Cloudflare (O2O); those hostnames validate after step 3.
 
 ### 5. Verify Status
 
@@ -170,10 +193,10 @@ curl -X GET "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/custom_hostname
 
 ## Custom Metadata
 
-Custom metadata is accessible in:
+Custom metadata is a paid Enterprise add-on. It is accessible in:
 
 - **Workers**: `request.cf.hostMetadata`
-- **WAF Rules**: `cf.hostname.metadata["key"]`
+- **Rule expressions**: `lookup_json_string(cf.hostname.metadata, "key")`
 
 Example Worker usage:
 
@@ -195,8 +218,8 @@ export default {
 
 ### Hostname stuck in "Pending"
 
-1. Verify customer added TXT validation record
-2. Check for CAA records blocking certificate issuance
+1. Hostname status pending: verify the `_cf-custom-hostname` TXT record or HTTP token (or that the customer's CNAME points to you, for real-time validation)
+2. Certificate status pending: verify the `_acme-challenge` records or the Delegated DCV CNAME, and check for CAA records blocking the certificate authority
 3. Use API to check validation errors:
 
 ```bash
@@ -207,7 +230,7 @@ curl -X GET "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/custom_hostname
 ### Fallback origin not active
 
 1. Ensure DNS record is proxied (orange cloud)
-2. Verify the record is not on zone apex
+2. Ensure the record is an A, AAAA, or CNAME record in the SaaS zone
 
 ### Customer getting SSL errors
 
@@ -218,13 +241,15 @@ curl -X GET "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/custom_hostname
 ## Documentation
 
 - [Cloudflare for SaaS Overview](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/)
-- [Custom Hostnames API](https://developers.cloudflare.com/api/resources/custom_hostnames/)
+- [Custom Hostnames API](https://developers.cloudflare.com/api/custom-hostnames/)
+- [Hostname validation](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/domain-support/hostname-validation/)
 - [Terraform Provider](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs)
+- [Provider v5 migration guide](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/guides/version-5-migration)
 - [Certificate Validation](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/security/certificate-management/issue-and-validate/validate-certificates/)
 
 ## Security Notes
 
-- **Never commit** `terraform.tfvars` with API tokens to version control
+- Pass the API token through the `CLOUDFLARE_API_TOKEN` environment variable, never in `.tf` or `.tfvars` files
 - Add `terraform.tfvars` to `.gitignore`
 - Use environment variables for sensitive values in CI/CD
 - Consider using Terraform Cloud or Vault for secrets management
