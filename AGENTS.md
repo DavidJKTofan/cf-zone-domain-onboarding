@@ -23,7 +23,7 @@ Guidance for AI coding agents and people working on this repository. Read this b
 | Deploy | `CLOUDFLARE_ACCOUNT_ID=<ENT account ID> npx cf deploy`; ask the maintainer first. Production lives in the account that owns the `automatic-demo.com` zone. The maintainer's checkout is bound to the `onboarding-ent` sign-in profile (`cf auth activate`), but that profile reaches several accounts, so always set `CLOUDFLARE_ACCOUNT_ID`. Without it, the deploy can upload to the wrong account and then fail to attach the domain. |
 
 - **Node:** `cf` needs Node 26.12 or later.
-- **Wrangler:** it stays a devDependency because `cf` uses it as the bundler (4.163 or later required).
+- **Wrangler:** it stays a devDependency because `cf` uses it as the bundler (4.163 or later required). Never deploy with `wrangler deploy`: this project has no `wrangler.jsonc`, so Wrangler uploads `./public` as an assets-only Worker with no script and no `runWorkerFirst`, and every Worker route (`/api/*`, `/guide/*`, `/mcp`, discovery files) returns an empty 404. That happened on 2026-12-12 (version `8dea154d`). To recover, redeploy with `cf`, or roll back by deploying the last good version at 100% (`POST /accounts/{account_id}/workers/scripts/cf-zone-domain-onboarding/deployments`).
 - **Install scripts:** npm blocks the install scripts of `workerd`, `esbuild` and similar packages; `cf dev` and the tests work without them.
 
 ## Configuration
@@ -179,6 +179,7 @@ Progress is stored in each visitor's browser (`localStorage`) under `cf-guide-st
 
 **Correctness**
 - **Routes:** a new Worker route needs an entry in `RUN_WORKER_FIRST` and, if `test/routing.test.ts` cannot derive it, in that test's `WORKER_PATHS`; see [the routing rule](#routing-rule-that-is-easy-to-break).
+- **New or changed `/api` paths:** these also need a change at the edge. Otherwise the API Shield fallthrough rule answers them with `404 UNKNOWN_ENDPOINT` before the Worker sees them. Document the path in `src/openapi.ts`, deploy, re-upload the schema, and save the operation in Endpoint Management; see [API Shield for `/api`](#api-shield-for-api).
 - **Compatibility date:** bump it periodically in `cloudflare.config.ts` and run `npm run check`.
 - **Generated types:** after changing bindings, run `npm run types`. `.cloudflare/` is gitignored.
 - **Tests:** add one when you add a route, a discovery document or a content rule.
@@ -258,7 +259,7 @@ Four skip rules exempt the onboarding agent endpoints. All four share the same e
 | Where | Rule | Skips |
 | --- | --- | --- |
 | Account custom rules (RECOMMENDED Custom Rules) | `ACCOUNT-LEVEL SKIP [APP:onboarding] Public MCP Server (/mcp) & AI Agent Discovery Endpoints (read-only)` | The rest of that ruleset (Worker and user-agent blocks, log rules). The botnet/malware IP, port and sensitive-file blocks run before it. |
-| Zone custom rules | `SKIP [APP:onboarding] Public MCP Server (/mcp) & AI Agent Discovery Endpoints (read-only)` | The rest of the zone custom rules (attack-score block and others). It sits **after** AI Crawl Control, so the AI-training crawler block still applies. |
+| Zone custom rules | `SKIP [APP:onboarding] Public MCP Server (/mcp) & AI Agent Discovery Endpoints (read-only)` | The rest of the zone custom rules (attack-score block and others). It sits **after** AI Crawl Control, so the AI-training crawler block still applies, and after the five `[API:onboarding]` rules (see [API Shield for `/api`](#api-shield-for-api)), so they still apply. |
 | Account managed-rules exceptions | `ACCOUNT-LEVEL SKIP [EXCEPTION] [APP:onboarding] … Header Anomalies (User-Agent, Referer, Accept)` | Only four Cloudflare Managed Ruleset rules: User-Agent missing, User-Agent empty, User-Agent/Referer missing or empty, Accept missing or empty. |
 | Zone managed-rules exceptions | `SKIP [EXCEPTION] [APP:onboarding] … Header Anomalies (User-Agent, Referer, Accept)` | The same four managed rules. |
 
@@ -280,6 +281,50 @@ The skip rules only skip later rules in their own phase. Rate limiting runs in a
 | Zone rate limiting rules | `CHALLENGE [BOTS] HTML Scraping > 20 Pages/min without JS Detection` | Its expression ends with `and not (<the shared scope>)`. Without it, a client that reads more than 20 HTML pages a minute had every GET challenged for 60 seconds, including `/api/*`, `/.well-known/*` and `llms.txt`; agents cannot solve challenges. |
 
 **When you add an agent-facing endpoint, update the expression in all five rules.** Validate each change with `?dry_run=true` on the Rulesets API before you apply it. See [Validate rule changes](https://developers.cloudflare.com/ruleset-engine/rulesets-api/dry-run/). To check a change, look in Security Events for the `[APP:onboarding]` skip entries. A request that is still blocked shows the rule that blocked it there.
+
+### API Shield for `/api`
+
+API Shield protects the JSON API on the zone. This config lives in Cloudflare, not in this repo; it was set up on 2026-12-12 through the Cloudflare API MCP server. Rule names use `[API:onboarding]` and refs start with `onboarding_api_`.
+
+**Schema validation.** The live `/api/openapi.json` is uploaded as schema `0a6b9dcd-46a1-4bc7-8672-4aceaf4b94cb` (`onboarding-guides-api v1.0.0 (openapi.json)`) with validation enabled. API Shield reads the 3.1.0 document as OpenAPI 3.0, which works because it uses no 3.1-only request features. It validates the `slug` path parameter against `^[a-z0-9-]+$`. Like the Petstore schema on the same zone, it does not mitigate anything by itself: the custom rules below act on its fields.
+
+**Endpoint Management** has 11 operations on `onboarding.automatic-demo.com`:
+- the 6 paths in the schema
+- 4 paths the Worker serves but the schema does not list: `GET /api`, `GET /api/` (the api-catalog anchor), `GET /api/openapi.json`, `GET /api/steps`
+- `POST /mcp`
+
+**Labels:**
+- `app-onboarding` (ownership) and `public-unauthenticated` (no session identifier by design, so `cf-risk-missing-auth` is an accepted risk): all 11 operations
+- managed `cf-api-endpoint`: the 10 `/api` operations
+- managed `cf-content`: `/api/guides/{slug}` and `/api/steps/{slug}`
+- managed `cf-mcp`: `POST /mcp`
+- `deprecated`: `GET /api/steps`
+
+**Zone custom rules** sit directly **before** the `onboarding_mcp_agent_endpoints_skip` rule, because that rule skips the rest of the zone custom rules for GET and HEAD on `/api/*`. Blocks return JSON with a stable `code`:
+
+| Ref | Action | Matches |
+| --- | --- | --- |
+| `onboarding_api_undeclared_query` | Log | a query parameter the schema does not declare (`cf.schema_validation.uploaded.query.undeclared_parameters`). Tested on 2026-12-12: the field is filled only on operations whose schema declares parameters (`/api/guides/{slug}`, `/api/steps/{slug}`), not on parameter-less ones such as `/api/guides`. |
+| `onboarding_api_method_not_allowed` | Block, 405 `METHOD_NOT_ALLOWED` | any method other than GET, HEAD or OPTIONS on `/api` and `/api/*` |
+| `onboarding_api_unknown_endpoint` | Block, 404 `UNKNOWN_ENDPOINT` | GET on `/api` and `/api/*` that matches no saved operation (`cf.api_gateway.fallthrough_detected`) |
+| `onboarding_api_schema_violation` | Block, 400 `SCHEMA_VIOLATION` | `cf.schema_validation.uploaded.violated` on this host |
+| `onboarding_api_attack_score` | Block, 403 `ATTACK_DETECTED` | `cf.waf.score lt 20` on `/api` and `/api/*`. This restores the zone-wide attack-score block, which the skip rule bypasses for these paths. |
+
+**Zone rate limiting rules:**
+
+| Ref | Counts | Limit |
+| --- | --- | --- |
+| `onboarding_api_rate_limit_ip_ja4` | every request to `/api` and `/api/*`, per `cidr6(ip.src, 64)` + `cf.bot_management.ja4` + `cf.colo.id` | 120 per minute, then 429 `RATE_LIMITED` for 60 s |
+| `onboarding_api_slug_enumeration` | only `404` responses from `/api/guides/*` and `/api/steps/*`, per `cidr6(ip.src, 64)` + `cf.colo.id` | 20 per minute, then 429 `ENUMERATION_DETECTED` on those paths for 10 min |
+
+The two rate limiting rules work in layers. Schema validation stops malformed slugs at the edge, and the Worker never sees them. The enumeration rule catches well-formed guesses, which only the Worker can answer with 404.
+
+**When the API changes:**
+1. Update `src/openapi.ts`, deploy, then upload the new document as a new schema with validation off.
+2. Add any new operations: `POST /zones/{zone_id}/api_gateway/operations`.
+3. Enable validation on the new schema, and delete the old one.
+
+Saved operations take about a minute to reach the edge. Until then the fallthrough rule matches every request to them. So add operations first and wait a minute before you test, or switch `onboarding_api_unknown_endpoint` to Log while you roll out.
 
 **Server Card schema note:** the final SEP-2127 schema (`$schema`, a reverse-DNS `name`, `version`, a `description` of at most 100 characters, `remotes[]`) and what the scanner reads (`serverInfo`, `endpoint`, `capabilities`) currently differ. The card carries both sets of fields. When the spec or scanner settles, drop the extra set.
 
