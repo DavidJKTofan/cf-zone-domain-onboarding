@@ -5,13 +5,14 @@
 //   /api/*                -> JSON API
 //   discovery documents   -> robots.txt, sitemap.xml, llms*.txt, /.well-known/*
 //   /, /guide/:slug[.md]  -> HTML or Markdown (content negotiation)
+//   /docs/api             -> static page with a per-request CSP nonce
 //   everything else       -> static assets in ./public
 
 import { CORS_HEADERS, json } from './http';
 import { mcpHandler } from './mcp';
 import { handleApi } from './routes/api';
 import { handleDiscovery } from './routes/discovery';
-import { handleGuide, handleHome, notFound } from './routes/pages';
+import { handleDocs, handleGuide, handleHome, notFound } from './routes/pages';
 
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
 	const url = new URL(request.url);
@@ -30,6 +31,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
 	if (discovery) return discovery;
 
 	if (url.pathname === '/' || url.pathname === '/index.md') return handleHome(request, env, url);
+
+	if (url.pathname === '/docs/api') return handleDocs(request, env, url);
 
 	if (url.pathname === '/guide' || url.pathname === '/guide/') return Response.redirect(new URL('/', url).toString(), 302);
 

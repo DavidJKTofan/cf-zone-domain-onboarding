@@ -14,6 +14,7 @@ export const RUN_WORKER_FIRST = [
 	'/index.md',
 	'/guide',
 	'/guide/*',
+	'/docs/api',
 	'/api',
 	'/api/*',
 	'/mcp',

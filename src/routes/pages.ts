@@ -5,7 +5,7 @@
 
 import { GUIDE_CATEGORIES, getGuideBySlug } from '../guides/registry';
 import type { GuideCategory, GuideDefinition } from '../guides/types';
-import { escapeHtml, json, markdown, prefersJson, prefersMarkdown, SECURITY_HEADERS, withHeaders, CACHE_SHORT } from '../http';
+import { escapeHtml, json, markdown, prefersJson, prefersMarkdown, securityHeaders, withHeaders, CACHE_SHORT } from '../http';
 import { guideToMarkdown, guideUrls, indexToMarkdown } from '../render/markdown';
 import { MANAGEMENT_TOOLS, PREFERRED_AGENT_TOOLS, type ManagementTool } from '../management';
 
@@ -101,7 +101,7 @@ function categorySection(category: GuideCategory): string {
 
 function htmlHeaders(origin: string, markdownPath: string, extra: Record<string, string> = {}): Record<string, string> {
 	return {
-		...SECURITY_HEADERS,
+		...securityHeaders(),
 		'Cache-Control': CACHE_SHORT,
 		Vary: 'Accept',
 		Link: discoveryLinkHeader(origin, markdownPath),
@@ -170,6 +170,13 @@ export async function handleGuide(request: Request, env: Env, url: URL, slug: st
 	return withHeaders(rewritten, htmlHeaders(url.origin, mdPath, robots));
 }
 
+/** /docs/api: a static page, served through the Worker so it gets a CSP nonce like the other HTML pages. */
+export async function handleDocs(request: Request, env: Env, url: URL): Promise<Response> {
+	const page = await asset(env, url, '/docs/api');
+	if (!page.ok) return notFound(request, env, url);
+	return withHeaders(page, { ...securityHeaders(), 'Cache-Control': CACHE_SHORT });
+}
+
 /** 404 in the format the client asked for. */
 export async function notFound(request: Request, env: Env, url: URL, message = 'Not found'): Promise<Response> {
 	if (prefersMarkdown(request) || url.pathname.endsWith('.md')) {
@@ -177,5 +184,5 @@ export async function notFound(request: Request, env: Env, url: URL, message = '
 	}
 	if (prefersJson(request)) return json({ error: message }, { status: 404 });
 	const page = await asset(env, url, '/404');
-	return withHeaders(page, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' }, 404);
+	return withHeaders(page, { ...securityHeaders(), 'Cache-Control': 'no-store' }, 404);
 }

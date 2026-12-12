@@ -31,6 +31,7 @@ const WORKER_PATHS = [
 	'/guide/',
 	...slugs.flatMap((s) => [`/guide/${s}`, `/guide/${s}/`, `/guide/${s}.md`]),
 	'/guide/unknown-guide',
+	'/docs/api',
 	// src/routes/api.ts
 	'/api',
 	'/api/',
@@ -44,7 +45,7 @@ const WORKER_PATHS = [
 ];
 
 /** Files in ./public that should be served by the assets layer without invoking the Worker. */
-const STATIC_PATHS = ['/styles.css', '/js/guide.js', '/favicon.png', '/docs/api', '/terraform/application-services/main.tf', '/img/application-services/step-1-add-zone.png'];
+const STATIC_PATHS = ['/styles.css', '/js/guide.js', '/favicon.png', '/docs/api.html', '/terraform/application-services/main.tf', '/img/application-services/step-1-add-zone.png'];
 
 describe('assets.runWorkerFirst', () => {
 	it.each(WORKER_PATHS)('%s reaches the Worker', (path) => {

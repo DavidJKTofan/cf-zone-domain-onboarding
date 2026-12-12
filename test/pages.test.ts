@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { contentSecurityPolicy } from '../src/http';
 import { get } from './helpers';
 
 describe('HTML pages', () => {
@@ -35,6 +36,26 @@ describe('HTML pages', () => {
 		expect(csp).toContain("frame-ancestors 'none'");
 		expect(csp).not.toContain('unsafe-inline');
 		expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+	});
+
+	it('every HTML page the Worker builds gets a fresh CSP nonce for Cloudflare-injected scripts', async () => {
+		// Cloudflare copies the nonce onto the JavaScript Detections loader it injects; the
+		// Web Analytics beacon is allowed by host. See contentSecurityPolicy() in src/http.ts.
+		for (const path of ['/', '/guide/zero-downtime-migration', '/docs/api', '/guide/nope']) {
+			const [a, b] = await Promise.all([get(path), get(path)]);
+			const nonceA = a.headers.get('Content-Security-Policy')?.match(/'nonce-([A-Za-z0-9+/=]{22,})'/)?.[1];
+			const nonceB = b.headers.get('Content-Security-Policy')?.match(/'nonce-([A-Za-z0-9+/=]{22,})'/)?.[1];
+			expect(nonceA, path).toBeTruthy();
+			expect(nonceA, path).not.toBe(nonceB);
+			expect(a.headers.get('Content-Security-Policy'), path).toContain('https://static.cloudflareinsights.com');
+			// Our own markup never uses the nonce: it is only for scripts Cloudflare adds.
+			expect(await a.text(), path).not.toContain('nonce=');
+		}
+	});
+
+	it('public/_headers uses the same CSP as the Worker, minus the nonce', async () => {
+		const staticCsp = (await get('/styles.css')).headers.get('Content-Security-Policy');
+		expect(staticCsp).toBe(contentSecurityPolicy());
 	});
 
 	it('pages built from a static shell carry no ETag from that shell', async () => {
