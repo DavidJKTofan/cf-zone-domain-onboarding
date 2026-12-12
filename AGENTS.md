@@ -63,6 +63,7 @@ src/
     discovery.ts        robots, sitemap, llms, and the /.well-known/* agent documents (route table; exports DISCOVERY_PATHS)
     worker-first.ts     RUN_WORKER_FIRST: paths the assets layer hands to the Worker
   mcp.ts                Stateless read-only MCP server (createMcpHandler + McpServer)
+  management.ts         Ways to make the changes (cf CLI, Cloudflare API MCP server, dashboard, API, SDKs, Terraform) and agent guidance
   openapi.ts            Hand-written OpenAPI 3.1 document
   agent-skill.ts        SKILL.md text
 public/
@@ -72,7 +73,7 @@ public/
   js/guide.js           Guide UI (ES module): renders steps from /api/steps/:slug
   js/webmcp.js          WebMCP tools, registered only when the browser supports them
   img/, terraform/      Step screenshots and downloadable Terraform files
-test/                   Vitest in workerd: API, pages, discovery, MCP, routing (runWorkerFirst), content checks
+test/                   Vitest in workerd: API, pages, discovery, MCP, routing (runWorkerFirst), management, content checks
 ```
 
 Request order in `src/index.ts`:
@@ -97,6 +98,19 @@ Request order in `src/index.ts`:
 
 Never hard-code guide text in `public/`.
 
+### Making the changes: `cf` CLI first
+
+The guides are read-only: they describe the steps and never change an account. `src/management.ts` lists the ways to make the changes and the rules agents should follow. AI agents should use the **`cf` CLI** (if they can run shell commands) or the **Cloudflare API MCP server** at `https://mcp.cloudflare.com/mcp` (if they connect through MCP); the dashboard, API, SDKs and Terraform follow. Every surface renders this one list:
+
+- guide Markdown ("Apply the steps", before the contents), `/index.md`, `llms.txt` ("Manage Cloudflare") and `SKILL.md`
+- the MCP server: `initialize` instructions, the `list_management_tools` tool, and a reminder after `list_guides` and `get_step`
+- `GET /api/management` (and the WebMCP `list_management_tools` tool that reads it)
+- the home page ("Make the changes" cards) and the "Make the changes with" line on each guide page
+
+`public/docs/api.html` is static and repeats the two preferred tools by hand; the tests check it links both. Text in `management.ts` may only use `` `inline code` ``.
+
+When a step changes something in Cloudflare, give it a command titled `With the cf CLI`. Verify each command before publishing it: `npx cf cli search "<task>"` finds it, `npx cf schema <command>` shows the API request it sends, and `--dry-run` with a placeholder zone ID previews the request. All three run locally without credentials. Do not publish a `cf` command you have not run this way.
+
 ### Adding a guide (two edits)
 
 1. Create `src/guides/<category>/<slug>.ts` exporting a `GuideStep[]`.
@@ -114,7 +128,7 @@ Every surface picks the guide up automatically. Add `draft: true` to keep it rea
 | `id` | Unique within the guide; the tests enforce this. |
 | `checkpoints[]` | Each needs `id`, `label`, `optional` and `completed: false`. Every step needs at least one checkpoint. Required checkpoints gate the Next button, so only mark a checkpoint required if every reader can complete it (not plan-specific features). |
 | `alerts[]` | `{ type: 'info' \| 'warning', title, body }`. `body` uses an inline-Markdown subset only: `**bold**`, `*italic*`, `` `code` ``, `[text](https://…)` and line breaks. **No raw HTML.** Placeholders like `<hostname>` must sit inside code spans. Links must be https (the tests enforce this). |
-| `commands[]` | `{ title?, language: 'bash' \| 'text', code }`. `code` is plain text and is escaped on output. |
+| `commands[]` | `{ title?, language: 'bash' \| 'text', code }`. `code` is plain text and is escaped on output. Title `cf` blocks `With the cf CLI` and put them before curl blocks (`With curl`); see [Making the changes](#making-the-changes-cf-cli-first). |
 | `flow[]` | Request-flow chips: `{ label, role, note? }`. |
 | `description`, checkpoint `label` | Plain text. Both go into the Markdown output as-is, so write placeholders as `{hostname}`, never `<hostname>` (the tests enforce this). |
 | `documentation[]` | Official https doc URLs. Use the current URL, not one that redirects. |
@@ -131,8 +145,8 @@ Progress is stored in each visitor's browser (`localStorage`) under `cf-guide-st
 | --- | --- |
 | `/`, `/guide/:slug` | HTML. `Accept: text/markdown` returns Markdown instead. The response carries `Vary: Accept` and a `Link` header pointing to the discovery documents. |
 | `/guide/:slug.md`, `/index.md` | Always Markdown. Sends `x-markdown-tokens` and `Content-Signal: search=yes, ai-input=yes, ai-train=no`. |
-| `/api/guides`, `/api/guides/:slug`, `/api/steps/:slug`, `/api/documentation`, `/api/health` | JSON with CORS `*`. `/api/openapi.json` describes them. |
-| `/mcp` | Stateless MCP over Streamable HTTP (POST). Tools: `list_guides`, `get_guide`, `get_step`, `search_guides`. |
+| `/api/guides`, `/api/guides/:slug`, `/api/steps/:slug`, `/api/management`, `/api/documentation`, `/api/health` | JSON with CORS `*`. `/api/openapi.json` describes them. |
+| `/mcp` | Stateless MCP over Streamable HTTP (POST). Tools: `list_guides`, `get_guide`, `get_step`, `search_guides`, `list_management_tools`. |
 | `/docs/api` | Human-readable reference (static `public/docs/api.html`). |
 | `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/llms-full.txt` | Generated by the Worker. |
 | `/.well-known/api-catalog` | RFC 9727 linkset (`application/linkset+json`). |

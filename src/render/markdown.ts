@@ -5,6 +5,7 @@
 import type { GuideStep, StepAlert, StepCommand } from '../types';
 import type { GuideDefinition } from '../guides/types';
 import { GUIDE_CATEGORIES, listPublicGuides } from '../guides/registry';
+import { AGENT_GUIDANCE, MANAGEMENT_TOOLS } from '../management';
 
 export const SITE_TITLE = 'Cloudflare Onboarding Guides';
 /** Same disclaimer as the HTML footers; keep them in sync. */
@@ -92,6 +93,27 @@ export function stepToMarkdown(guide: GuideDefinition, step: GuideStep, number: 
 	return out.join('\n\n');
 }
 
+/**
+ * The ways to make the changes, with guidance for agents (from src/management.ts).
+ * `full` adds every tool's summary and setup; the compact form (used in each guide) gives setup
+ * only for the tools agents should prefer.
+ */
+export function managementToMarkdown({ level = 2, full = true, title = 'Apply the steps' }: { level?: number; full?: boolean; title?: string } = {}): string {
+	const h = '#'.repeat(level);
+	const tools = MANAGEMENT_TOOLS.map((t) => {
+		const tag = t.agentPreferredWhen ? ` (preferred for ${t.agentPreferredWhen})` : '';
+		const text = full ? `${t.summary} ${t.start}` : t.agentPreferred ? t.start : t.summary;
+		const links = [`<${t.url}>`, ...t.links.map((l) => `[${l.label}](${l.url})`)].join(' · ');
+		return `- **${t.name}**${tag}: ${text} ${links}`;
+	});
+	return [
+		`${h} ${title}`,
+		'These guides describe what to do; they do not change any Cloudflare account. Make the changes with one of these tools. **AI agents: prefer the `cf` CLI or the Cloudflare API MCP server.**',
+		tools.join('\n'),
+		`**For AI agents:**\n\n${AGENT_GUIDANCE.map((g, i) => `${i + 1}. ${g}`).join('\n')}`,
+	].join('\n\n');
+}
+
 export function guideToMarkdown(guide: GuideDefinition, origin: string): string {
 	const urls = guideUrls(origin, guide.slug);
 	const frontmatter = [
@@ -128,6 +150,7 @@ export function guideToMarkdown(guide: GuideDefinition, origin: string): string 
 		guide.intro,
 		`**Estimated duration:** ${guide.estimatedDuration ?? 'varies'} · **Steps:** ${guide.steps.length} · **Interactive checklist:** <${urls.html}>`,
 		'Complete every required checkpoint before moving to the next step. Optional checkpoints are recommended but not required.',
+		managementToMarkdown({ full: false }),
 		`## Contents\n\n${toc}`,
 		...body,
 		'---',
@@ -159,6 +182,7 @@ export function indexToMarkdown(origin: string): string {
 		`# ${SITE_TITLE}`,
 		SITE_DESCRIPTION,
 		...categories,
+		managementToMarkdown({ title: 'Make the changes in Cloudflare' }),
 		agentAccessSection(origin),
 		'---',
 		DISCLAIMER_MD,
@@ -171,7 +195,8 @@ function agentAccessSection(origin: string): string {
 		[
 			`- Markdown: send \`Accept: text/markdown\` to any page, or append \`.md\` to a guide URL (for example <${origin}/guide/zero-downtime-migration.md>).`,
 			`- JSON API: <${origin}/api/guides>, <${origin}/api/steps/{slug}>; OpenAPI at <${origin}/api/openapi.json>; docs at <${origin}/docs/api>.`,
-			`- MCP server (Streamable HTTP, read-only, no auth): <${origin}/mcp>.`,
+			`- MCP server (Streamable HTTP, read-only, no auth): <${origin}/mcp>. It reads guides; to change an account, use the \`cf\` CLI or the Cloudflare API MCP server above.`,
+			`- Ways to make the changes, as JSON: <${origin}/api/management>.`,
 			`- Index for LLMs: <${origin}/llms.txt>, full text: <${origin}/llms-full.txt>.`,
 			`- Discovery: <${origin}/.well-known/api-catalog>, <${origin}/.well-known/mcp/server-card.json>, <${origin}/.well-known/agent-skills/index.json>, <${origin}/.well-known/ai-catalog.json>.`,
 		].join('\n'),
@@ -193,7 +218,16 @@ export function llmsTxt(origin: string): string {
 			'',
 			`- [OpenAPI description](${origin}/api/openapi.json): REST endpoints for guides and steps (JSON).`,
 			`- [API documentation](${origin}/docs/api): human-readable reference for REST, Markdown and MCP access.`,
-			`- [MCP server](${origin}/mcp): Streamable HTTP, read-only tools list_guides, get_guide, get_step, search_guides.`,
+			`- [MCP server](${origin}/mcp): Streamable HTTP, read-only tools list_guides, get_guide, get_step, search_guides, list_management_tools.`,
+		].join('\n'),
+		[
+			'## Manage Cloudflare',
+			'',
+			'These guides only describe the steps. To make the changes, AI agents should prefer the `cf` CLI or the Cloudflare API MCP server.',
+			'',
+			...MANAGEMENT_TOOLS.map((t) => `- [${t.name}](${t.url}): ${t.agentPreferredWhen ? `Preferred for ${t.agentPreferredWhen}. ` : ''}${t.summary}`),
+			...MANAGEMENT_TOOLS.flatMap((t) => t.links).map((l) => `- [${l.label}](${l.url})`),
+			`- [Ways to make the changes, as JSON](${origin}/api/management): every tool above, plus guidance for agents.`,
 		].join('\n'),
 		[`## Optional`, '', `- [All guides in one file](${origin}/llms-full.txt): every public guide as Markdown.`].join('\n'),
 	].join('\n\n') + '\n';

@@ -2,9 +2,11 @@
 // SKILL.md published at /.well-known/agent-skills/<SKILL_NAME>/SKILL.md and listed in
 // /.well-known/agent-skills/index.json (its sha256 digest is computed at request time).
 
+import { managementToMarkdown } from './render/markdown';
+
 export const SKILL_NAME = 'cloudflare-onboarding-guides';
 export const SKILL_DESCRIPTION =
-	'Look up step-by-step Cloudflare onboarding checklists (zero-downtime DNS migration, Cloudflare for SaaS custom hostnames) via Markdown, JSON or MCP.';
+	'Look up step-by-step Cloudflare onboarding checklists (zero-downtime DNS migration, Cloudflare for SaaS custom hostnames) via Markdown, JSON or MCP, then apply them with the cf CLI or the Cloudflare API MCP server.';
 
 export function skillMarkdown(origin: string): string {
 	return `---
@@ -36,7 +38,7 @@ Pick whichever format suits you; all three carry the same content.
   (warnings to surface before acting), \`commands\` (copy-paste examples), \`documentation\` links and
   sometimes \`dashboardLink\` and \`terraformFiles\`.
 - MCP (Streamable HTTP, read-only, no auth): \`${origin}/mcp\` with tools \`list_guides\`, \`get_guide\`,
-  \`get_step\` and \`search_guides\`.
+  \`get_step\`, \`search_guides\` and \`list_management_tools\`.
 
 ## How to guide a user
 
@@ -45,6 +47,10 @@ Pick whichever format suits you; all three carry the same content.
 3. Replace placeholders such as \`yourdomain.com\`, \`saas.customer.com\` and \`$CLOUDFLARE_ZONE_ID\`
    with the user's values before suggesting a command.
 4. Link the user to the interactive checklist at \`${origin}/guide/{slug}\` to track progress.
+5. Make the changes with the tools below, never by guessing: run each step's \`cf\` command, or
+   find the right one with \`cf cli search\`, and preview it with \`--dry-run\`.
+
+${managementToMarkdown({ title: 'Make the changes' })}
 
 API reference: ${origin}/docs/api. OpenAPI: ${origin}/api/openapi.json.
 `;

@@ -39,6 +39,20 @@ const listGuidesTool = {
 	},
 };
 
+// The guides are read-only; this tells agents how to make the changes (src/management.ts).
+const managementTool = {
+	name: 'list_management_tools',
+	description:
+		'List the ways to make the guide\'s changes in a Cloudflare account (cf CLI, Cloudflare API MCP server, dashboard, API, SDKs, Terraform), which ones agents should prefer, and how to apply changes safely.',
+	inputSchema: { type: 'object', properties: {} },
+	annotations: READ_ONLY,
+	async execute() {
+		const res = await fetch('/api/management', { headers: { Accept: 'application/json' } });
+		if (!res.ok) return fail(`Could not load management tools (HTTP ${res.status}).`);
+		return ok(await res.json());
+	},
+};
+
 const openGuideTool = {
 	name: 'open_guide',
 	description: 'Open a guide in this tab by its slug (from list_guides), optionally at a step number.',
@@ -104,10 +118,10 @@ function guideTools(guide) {
 
 if (modelContext?.registerTool) {
 	if (location.pathname.startsWith('/guide/')) {
-		const start = () => register([listGuidesTool, openGuideTool, ...guideTools(window.onboardingGuide)]);
+		const start = () => register([listGuidesTool, openGuideTool, managementTool, ...guideTools(window.onboardingGuide)]);
 		if (window.onboardingGuide) start();
 		else document.addEventListener('guide:ready', start, { once: true });
 	} else {
-		register([listGuidesTool, openGuideTool]);
+		register([listGuidesTool, openGuideTool, managementTool]);
 	}
 }

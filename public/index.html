@@ -44,7 +44,7 @@
 			<p class="lead">Practical checklists for DNS and web administrators: what to do, in what order, what to verify, and which official docs back each step.</p>
 			<ul class="hero-points">
 				<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Progress saved in your browser</li>
-				<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Copy-paste commands and warnings per step</li>
+				<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Copy-paste <code>cf</code> CLI commands and warnings per step</li>
 				<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Also as Markdown, JSON and MCP</li>
 			</ul>
 		</section>
@@ -54,6 +54,15 @@
 			<!-- Filled by the Worker from src/guides/registry.ts (HTMLRewriter). -->
 			<div class="catalog-list" id="guide-catalog-list">
 				<p class="category-empty">Loading guides… If this stays empty, browse <a href="/llms.txt">the guide index</a>.</p>
+			</div>
+		</section>
+
+		<section class="container section" id="make-changes" aria-labelledby="tools-title">
+			<h2 class="section-title" id="tools-title">Make the changes</h2>
+			<p class="section-lead">The guides tell you what to do and how to check it; they never change your account. Apply each step with the tool that suits you. AI agents should use the <code>cf</code> CLI or the Cloudflare API MCP server.</p>
+			<!-- Filled by the Worker from src/management.ts (HTMLRewriter). -->
+			<div id="management-tools">
+				<p class="category-empty">Use the <a href="https://developers.cloudflare.com/cf/agents/" target="_blank" rel="noopener"><code>cf</code> CLI<span class="sr-only"> (opens in a new tab)</span></a> or the <a href="https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/" target="_blank" rel="noopener">Cloudflare API MCP server<span class="sr-only"> (opens in a new tab)</span></a>.</p>
 			</div>
 		</section>
 
@@ -67,7 +76,9 @@
 					<dt>JSON API</dt>
 					<dd><a href="/api/guides"><code>/api/guides</code></a>, <code>/api/steps/{slug}</code>. <a href="/api/openapi.json">OpenAPI</a></dd>
 					<dt>MCP server</dt>
-					<dd><code>/mcp</code> (Streamable HTTP, no auth). Tools: list_guides, get_guide, get_step, search_guides</dd>
+					<dd><code>/mcp</code> (Streamable HTTP, no auth, read-only). Tools: list_guides, get_guide, get_step, search_guides, list_management_tools</dd>
+					<dt>Make changes</dt>
+					<dd>This site only reads guides. Apply them with the <a href="#make-changes"><code>cf</code> CLI or the Cloudflare API MCP server</a>. As JSON: <a href="/api/management"><code>/api/management</code></a></dd>
 					<dt>Reference</dt>
 					<dd><a href="/docs/api">API and agent access documentation</a></dd>
 				</dl>

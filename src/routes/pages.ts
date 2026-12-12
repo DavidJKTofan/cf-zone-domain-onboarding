@@ -7,6 +7,7 @@ import { GUIDE_CATEGORIES, getGuideBySlug } from '../guides/registry';
 import type { GuideCategory, GuideDefinition } from '../guides/types';
 import { escapeHtml, json, markdown, prefersJson, prefersMarkdown, SECURITY_HEADERS, withHeaders, CACHE_SHORT } from '../http';
 import { guideToMarkdown, guideUrls, indexToMarkdown } from '../render/markdown';
+import { MANAGEMENT_TOOLS, PREFERRED_AGENT_TOOLS, type ManagementTool } from '../management';
 
 /** RFC 8288 Link header advertising machine-readable resources (checked by agent-readiness scanners). */
 export function discoveryLinkHeader(origin: string, markdownPath: string): string {
@@ -28,6 +29,40 @@ const ICONS: Record<string, string> = {
 
 function icon(name: string): string {
 	return `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name] ?? ICONS.globe}</svg>`;
+}
+
+/** Escape text, then turn `backtick` spans into <code> (the only markup src/management.ts uses). */
+function inlineCode(text: string): string {
+	return escapeHtml(text).replace(/`([^`]+)`/g, '<code>$1</code>');
+}
+
+/** Third-party link: new tab, announced to screen readers (see AGENTS.md). */
+function extLink(url: string, html: string): string {
+	return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${html}<span class="sr-only"> (opens in a new tab)</span></a>`;
+}
+
+function toolCard(tool: ManagementTool): string {
+	const links = tool.links.map((l) => `<li>${extLink(l.url, escapeHtml(l.label))}</li>`).join('');
+	return `<li class="tool-card${tool.agentPreferred ? ' is-preferred' : ''}">
+	<h3 class="tool-card-title">${extLink(tool.url, escapeHtml(tool.name))}</h3>
+	${tool.agentPreferredWhen ? `<p><span class="badge badge-accent">Preferred for ${escapeHtml(tool.agentPreferredWhen)}</span></p>` : ''}
+	<p class="tool-card-desc">${inlineCode(tool.summary)}</p>
+	<p class="tool-card-start">${inlineCode(tool.start)}</p>
+	${links ? `<ul class="tool-card-links">${links}</ul>` : ''}
+</li>`;
+}
+
+/** Home page: every way to make the changes, preferred tools first. */
+function managementList(): string {
+	const ordered = [...PREFERRED_AGENT_TOOLS, ...MANAGEMENT_TOOLS.filter((t) => !t.agentPreferred)];
+	return `<ul class="tool-list">${ordered.map(toolCard).join('')}</ul>`;
+}
+
+/** Guide page: one line linking every tool. */
+function guideToolsLine(): string {
+	const links = MANAGEMENT_TOOLS.map((t) => extLink(t.url, escapeHtml(t.name))).join(' · ');
+	const preferred = PREFERRED_AGENT_TOOLS.map((t) => escapeHtml(t.name)).join(' or the ');
+	return `<strong>Make the changes with:</strong> ${links}. AI agents: prefer the ${preferred} (<a href="/#make-changes">how</a>).`;
 }
 
 function guideCard(guide: GuideDefinition): string {
@@ -87,6 +122,7 @@ export async function handleHome(request: Request, env: Env, url: URL): Promise<
 	const catalog = GUIDE_CATEGORIES.map(categorySection).join('\n');
 	const rewritten = new HTMLRewriter()
 		.on('#guide-catalog-list', { element: (el) => void el.setInnerContent(catalog, { html: true }) })
+		.on('#management-tools', { element: (el) => void el.setInnerContent(managementList(), { html: true }) })
 		.transform(shell);
 	return withHeaders(rewritten, htmlHeaders(url.origin, '/index.md'));
 }
@@ -126,6 +162,7 @@ export async function handleGuide(request: Request, env: Env, url: URL, slug: st
 		.on('#guide-subtitle', { element: (el) => void el.setInnerContent(guide.subtitle) })
 		.on('#guide-intro', { element: (el) => void el.setInnerContent(guide.intro) })
 		.on('#guide-meta', { element: (el) => void el.setInnerContent(meta, { html: true }) })
+		.on('#guide-tools', { element: (el) => void el.setInnerContent(guideToolsLine(), { html: true }) })
 		.on('#guide-md-link', { element: (el) => void el.setAttribute('href', mdPath) })
 		.on('#guide-json-link', { element: (el) => void el.setAttribute('href', `/api/steps/${guide.slug}`) })
 		.on('#guide-noscript-md', { element: (el) => void el.setAttribute('href', mdPath) })

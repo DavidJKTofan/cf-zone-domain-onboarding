@@ -33,9 +33,24 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: GuideStep[] = [
             'https://developers.cloudflare.com/notifications/get-started/',
             'https://developers.cloudflare.com/health-checks/',
             'https://developers.cloudflare.com/terraform/tutorial/revert-configuration/',
+            'https://developers.cloudflare.com/cf/get-started/resources/',
         ],
         phase: 0,
         phaseTitle: 'Preparation',
+        commands: [
+            {
+                title: 'Optional: set up the cf CLI',
+                language: 'bash',
+                code: `# Manage Cloudflare from the command line (AI agents can run the same commands)
+npm install --global cf
+cf auth login        # opens a browser; for scripts and CI, export CLOUDFLARE_API_TOKEN instead
+cf zones list        # confirm access
+
+# Find the command for any task, and inspect it before running it
+cf cli search "export DNS records"
+cf schema dns records export`,
+            },
+        ],
     },
     {
         id: 'add-zone',
@@ -54,6 +69,17 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: GuideStep[] = [
             'https://developers.cloudflare.com/dns/zone-setups/partial-setup/',
             'https://developers.cloudflare.com/dns/zone-setups/reference/domain-status/',
         ],
+        commands: [
+            {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `# Add the zone to your account, then select the Business or Enterprise plan in the dashboard
+cf zones create --name yourdomain.com --account-id <ACCOUNT_ID>
+
+# Check its status, setup type and plan
+cf zones list --name yourdomain.com | jq '.[0] | {id, status, type, plan: .plan.name}'`,
+            },
+        ],
         images: ['/img/application-services/step-1-add-zone.png'],
         dashboardLink: 'https://dash.cloudflare.com/?to=/:account/add-site',
         phase: 1,
@@ -70,6 +96,16 @@ export const ZERO_DOWNTIME_MIGRATION_STEPS: GuideStep[] = [
             { id: 'txt-record-noted', label: 'Verification TXT record details saved', completed: false, optional: false },
         ],
         documentation: ['https://developers.cloudflare.com/dns/zone-setups/partial-setup/setup/#1-convert-your-zone-and-review-dns-records'],
+        commands: [
+            {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `# Changing the zone type through the API needs Enterprise, or must be enabled on the zone
+cf zones edit --zone yourdomain.com --type partial
+
+# The response includes verification_key: the value of the cloudflare-verify TXT record`,
+            },
+        ],
         images: ['/img/application-services/step-2-convert-partial.png'],
         dashboardLink: 'https://dash.cloudflare.com/?to=/:account/:zone',
         phase: 1,
@@ -110,6 +146,12 @@ dig TXT +short cloudflare-verify.yourdomain.com
 # Expected output: the verification token provided by Cloudflare
 # Example: "723047471-2..."`,
             },
+            {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `# Zone status: "active" once Cloudflare has verified the TXT record
+cf zones list --name yourdomain.com | jq -r '.[0].status'`,
+            },
         ],
     },
     {
@@ -134,6 +176,22 @@ dig TXT +short cloudflare-verify.yourdomain.com
             'https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/enable-universal-ssl/',
             'https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/',
             'https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/',
+        ],
+        commands: [
+            {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `# SSL/TLS encryption mode: Full (strict)
+cf zones settings edit ssl --zone yourdomain.com --body '{"value":"strict"}'
+
+# Order an advanced certificate (Advanced Certificate Manager); hosts must include the apex
+cf ssl certificate-packs create --zone yourdomain.com --type advanced \\
+    --hosts yourdomain.com --hosts www.yourdomain.com \\
+    --validation-method txt --validity-days 90 --certificate-authority google
+
+# Certificate status: wait for "active"
+cf ssl certificate-packs list --zone yourdomain.com | jq '.[] | {hosts, status}'`,
+            },
         ],
         images: ['/img/application-services/step-4-configure-ssl.png'],
         dashboardLink: 'https://dash.cloudflare.com/?to=/:account/:zone/ssl-tls/edge-certificates',
@@ -161,6 +219,18 @@ dig TXT +short cloudflare-verify.yourdomain.com
             'https://developers.cloudflare.com/waf/',
             'https://developers.cloudflare.com/cache/',
             'https://developers.cloudflare.com/rules/',
+        ],
+        commands: [
+            {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `# Preview the request (a dry run needs the zone ID and no credentials), then create the record
+cf dns records create --zone <ZONE_ID> --body '{"type":"A","name":"www","content":"192.0.2.1","proxied":true}' --dry-run
+cf dns records create --zone yourdomain.com --body '{"type":"A","name":"www","content":"192.0.2.1","proxied":true}'
+
+# Review what the zone contains
+cf dns records list --zone yourdomain.com`,
+            },
         ],
         images: ['/img/application-services/step-5-configure-dns.png'],
         dashboardLink: 'https://dash.cloudflare.com/?to=/:account/:zone/dns/records',
@@ -340,6 +410,20 @@ dig DS yourdomain.com +noall +answer
             'https://developers.cloudflare.com/fundamentals/performance/minimize-downtime/',
             'https://developers.cloudflare.com/dns/proxy-status/',
         ],
+        commands: [
+            {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `# Changing the zone type through the API needs Enterprise, or must be enabled on the zone
+cf zones edit --zone yourdomain.com --type full
+
+# The two nameservers assigned to the zone
+cf zones list --name yourdomain.com | jq -r '.[0].name_servers[]'
+
+# Export Cloudflare's records (BIND format) to compare with your backup
+cf dns records export --zone yourdomain.com > cloudflare-records.txt`,
+            },
+        ],
         images: ['/img/application-services/step-10-convert-full.png'],
         dashboardLink: 'https://dash.cloudflare.com/?to=/:account/:zone/dns/settings',
         phase: 2,
@@ -397,6 +481,13 @@ dig yourdomain.com +trace
 # Registrar view of the nameservers
 whois yourdomain.com | grep -i "name server"`,
             },
+            {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `# Ask Cloudflare to check the nameservers again now (rate-limited), then watch the status
+cf zones activation-check activate --zone yourdomain.com
+cf zones list --name yourdomain.com | jq -r '.[0].status'`,
+            },
         ],
     },
     {
@@ -438,6 +529,13 @@ dig +short yourdomain.com
 curl -sI https://yourdomain.com | grep -i "cf-ray"
 # Expected output: cf-ray: xxxxxxxx-XXX (shows Cloudflare PoP)`,
             },
+            {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `# Find the record ID, then turn on the proxy for that record
+cf dns records list --zone yourdomain.com --name www.yourdomain.com | jq -r '.[0].id'
+cf dns records edit <RECORD_ID> --zone yourdomain.com --body '{"proxied":true}'`,
+            },
         ],
     },
     {
@@ -475,12 +573,24 @@ curl -sI https://yourdomain.com | grep -i "cf-ray"
         ],
         phase: 3,
         phaseTitle: 'Enable Proxy & Automation',
+        commands: [
+            {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `# Leftover verification and other TXT records to audit (ID, name, content)
+cf dns records list --zone yourdomain.com --type TXT | jq -r '.[] | [.id, .name, .content] | @tsv'
+
+# Turn on DNSSEC, then add the DS record it returns at your registrar
+cf dns dnssec edit --zone yourdomain.com --status active
+cf dns dnssec get --zone yourdomain.com | jq -r '.ds'`,
+            },
+        ],
     },
     {
         id: 'iac-cicd',
         title: 'Infrastructure as Code & CI/CD Pipelines',
         description:
-            'Automate your Cloudflare configuration using Infrastructure as Code (IaC) with Terraform. Ready-to-use Terraform templates (Provider v5) are available below for download. Use cf-terraforming to export existing configuration and integrate with CI/CD pipelines for version control and automated deployments. After 7-14 days of stable operation, decommission legacy DNS infrastructure.',
+            'Automate your Cloudflare configuration. Terraform (Infrastructure as Code) keeps it versioned and reviewable: ready-to-use templates for provider v5 are below, and cf-terraforming exports existing configuration. For scripts, CI jobs and AI agents, the cf CLI runs any Cloudflare API operation with an API token and prints JSON; the SDKs (TypeScript, Python, Go) suit your own applications. After 7-14 days of stable operation, decommission legacy DNS infrastructure.',
         estimatedTime: '1-2 hours',
         checkpoints: [
             { id: 'terraform-reviewed', label: 'Cloudflare Terraform provider v5 documentation reviewed', completed: false, optional: true },
@@ -499,6 +609,19 @@ curl -sI https://yourdomain.com | grep -i "cf-ray"
             'https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/guides/version-5-migration',
             'https://github.com/cloudflare/cf-terraforming',
             'https://github.com/Mastercard/terraform-provider-restapi',
+            'https://developers.cloudflare.com/cf/ci/',
+            'https://developers.cloudflare.com/fundamentals/api/reference/sdks/',
+        ],
+        commands: [
+            {
+                title: 'Scripts and CI with the cf CLI',
+                language: 'bash',
+                code: `# cf reads a scoped API token from the environment (store it in your CI secret store)
+export CLOUDFLARE_API_TOKEN="..."
+
+# Example: keep a daily BIND export of the zone as a backup
+cf dns records export --zone yourdomain.com > "yourdomain.com-$(date +%F).zone"`,
+            },
         ],
         terraformFiles: [
             { name: 'main.tf', description: 'Provider config, zone data source, zone settings', path: '/terraform/application-services/main.tf' },

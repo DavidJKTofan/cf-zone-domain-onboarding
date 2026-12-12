@@ -72,7 +72,7 @@ describe('JSON API', () => {
 		expect(res.headers.get('Content-Type')).toContain('application/vnd.oai.openapi+json');
 		const doc: any = await res.json();
 		expect(doc.openapi).toMatch(/^3\.1/);
-		for (const p of ['/api/guides', '/api/guides/{slug}', '/api/steps/{slug}', '/api/health']) {
+		for (const p of ['/api/guides', '/api/guides/{slug}', '/api/steps/{slug}', '/api/management', '/api/health']) {
 			expect(doc.paths, p).toHaveProperty([p]);
 		}
 	});

@@ -618,6 +618,57 @@
 		font-size: var(--text-xs);
 		color: var(--text-muted);
 	}
+	/* Ways to make the changes (home page, rendered from src/management.ts) */
+	.section-lead {
+		max-width: var(--measure);
+		color: var(--text-muted);
+		margin-bottom: var(--space-4);
+	}
+	.tool-list {
+		display: grid;
+		gap: var(--space-4);
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+	}
+	.tool-card {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		min-width: 0;
+		padding: var(--space-4);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--surface);
+		font-size: var(--text-sm);
+	}
+	.tool-card.is-preferred {
+		border-color: var(--accent);
+	}
+	.tool-card-title {
+		font-size: var(--text-base);
+	}
+	.tool-card-desc {
+		color: var(--text-muted);
+	}
+	/* Keep short snippets such as --dry-run on one line; only wrap code wider than the card. */
+	.tool-card code {
+		display: inline-block;
+		max-width: 100%;
+		overflow-wrap: anywhere;
+	}
+	.tool-card-links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1) var(--space-3);
+		margin-top: auto;
+		font-size: var(--text-xs);
+	}
+	.badge-accent {
+		border-color: var(--accent);
+		color: var(--accent-text);
+		/* Long labels ("Preferred for agents that ...") wrap instead of overflowing the card. */
+		white-space: normal;
+		border-radius: var(--radius);
+	}
 	.category-empty {
 		color: var(--text-muted);
 		font-size: var(--text-sm);
@@ -706,6 +757,15 @@
 	}
 	.guide-hero .meta-list {
 		margin-top: var(--space-3);
+	}
+	.guide-tools {
+		margin-top: var(--space-3);
+		max-width: var(--measure);
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+	}
+	.guide-tools:empty {
+		display: none;
 	}
 	.guide-hero-actions {
 		display: flex;

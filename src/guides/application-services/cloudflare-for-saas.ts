@@ -237,29 +237,42 @@ echo | openssl s_client -connect saas.customer.com:443 -servername saas.customer
         ],
     },
 
-    // Phase 2: Production with API/Terraform
+    // Phase 2: Production with CLI, API or Terraform
     {
         id: 'api-authentication',
-        title: 'Set Up API Authentication',
+        title: 'Set Up CLI and API Access',
         description:
-            'Configure API access for programmatic management of custom hostnames. Create an API token scoped to your SaaS zone and note your Zone ID.',
+            'Set up programmatic access for managing custom hostnames: the cf CLI (preferred for scripts and AI agents), the API with curl or an SDK, or Terraform. Create an API token scoped to your SaaS zone and note your Zone ID. The cf CLI can also sign in through the browser instead of using a token.',
         estimatedTime: '10 minutes',
         checkpoints: [
-            { id: 'api-token-created', label: 'API token created with SSL and Certificates Edit permission (add DNS Edit if Terraform also manages the DNS records)', completed: false, optional: false },
+            { id: 'api-token-created', label: 'Access set up: cf signed in with cf auth login, or an API token with SSL and Certificates Edit (add DNS Edit if Terraform also manages the DNS records)', completed: false, optional: false },
             { id: 'zone-id-noted', label: 'Zone ID retrieved from dashboard overview', completed: false, optional: false },
-            { id: 'env-vars-set', label: 'Environment variables configured (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ZONE_ID)', completed: false, optional: false },
+            { id: 'env-vars-set', label: 'Environment variables set for scripts (CLOUDFLARE_ZONE_ID, plus CLOUDFLARE_API_TOKEN when using a token)', completed: false, optional: false },
         ],
         documentation: [
             'https://developers.cloudflare.com/fundamentals/api/get-started/create-token/',
             'https://developers.cloudflare.com/fundamentals/api/reference/permissions/',
             'https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/',
             'https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/start/common-api-calls/',
+            'https://developers.cloudflare.com/cf/get-started/resources/',
+            'https://developers.cloudflare.com/fundamentals/api/reference/sdks/',
         ],
         dashboardLink: 'https://dash.cloudflare.com/profile/api-tokens',
         phase: 2,
-        phaseTitle: 'Production with API/Terraform',
+        phaseTitle: 'Production with CLI, API or Terraform',
         commands: [
             {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `# Install cf and sign in through the browser (or set CLOUDFLARE_API_TOKEN, below)
+npm install --global cf
+cf auth login
+
+# cf uses CLOUDFLARE_ZONE_ID as the default zone; --zone overrides it (zone ID or domain)
+cf custom-hostnames list --zone example.com`,
+            },
+            {
+                title: 'With curl',
                 language: 'bash',
                 code: `# Set up environment variables for API access
 export CLOUDFLARE_API_TOKEN="your-api-token-here"
@@ -288,9 +301,16 @@ curl -X GET "https://api.cloudflare.com/client/v4/user/tokens/verify" \\
             'https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/custom_hostname_fallback_origin',
         ],
         phase: 2,
-        phaseTitle: 'Production with API/Terraform',
+        phaseTitle: 'Production with CLI, API or Terraform',
         commands: [
             {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `cf custom-hostnames fallback-origin update --zone example.com --origin fallback.example.com
+cf custom-hostnames fallback-origin get --zone example.com`,
+            },
+            {
+                title: 'With curl',
                 language: 'bash',
                 code: `# Set fallback origin via API
 curl -X PUT "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/custom_hostnames/fallback_origin" \\
@@ -325,9 +345,21 @@ curl -X GET "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/cust
             'https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/security/certificate-management/enforce-mtls/#cipher-suites',
         ],
         phase: 2,
-        phaseTitle: 'Production with API/Terraform',
+        phaseTitle: 'Production with CLI, API or Terraform',
         commands: [
             {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `# Add --dry-run to any command to preview its request without sending it
+cf custom-hostnames create --zone example.com --hostname saas.customer.com \\
+    --ssl-method txt --ssl-type dv --ssl-settings-min-tls-version 1.2
+
+cf custom-hostnames list --zone example.com
+cf custom-hostnames get <HOSTNAME_ID> --zone example.com
+cf custom-hostnames delete <HOSTNAME_ID> --zone example.com   # asks for confirmation`,
+            },
+            {
+                title: 'With curl',
                 language: 'bash',
                 code: `# Create a custom hostname
 # ssl.method is the certificate validation method (http, txt or email).
@@ -374,9 +406,22 @@ curl -X GET "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/cust
             'https://developers.cloudflare.com/api/custom-hostnames/methods/get/',
         ],
         phase: 2,
-        phaseTitle: 'Production with API/Terraform',
+        phaseTitle: 'Production with CLI, API or Terraform',
         commands: [
             {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `cf custom-hostnames list --zone example.com --hostname saas.customer.com \\
+  | jq '.[0] | {
+      hostname_status: .status,
+      ownership_verification,
+      ownership_verification_http,
+      certificate_status: .ssl.status,
+      certificate_validation_records: .ssl.validation_records
+    }'`,
+            },
+            {
+                title: 'With curl',
                 language: 'bash',
                 code: `# Both statuses and both sets of validation records for one hostname
 curl -s "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/custom_hostnames?hostname=saas.customer.com" \\
@@ -407,10 +452,17 @@ curl -s "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/custom_h
             'https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/reference/connection-details/',
         ],
         phase: 2,
-        phaseTitle: 'Production with API/Terraform',
+        phaseTitle: 'Production with CLI, API or Terraform',
         countsTowardProgress: false,
         commands: [
             {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `cf custom-hostnames create --zone example.com --hostname premium.customer.com \\
+    --ssl-method txt --ssl-type dv --custom-origin-server premium-origin.example.com`,
+            },
+            {
+                title: 'With curl',
                 language: 'bash',
                 code: `# Create custom hostname with custom origin
 curl -X POST "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/custom_hostnames" \\
@@ -447,7 +499,7 @@ curl -X POST "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/cus
             'https://developers.cloudflare.com/api/custom-hostnames/methods/edit/',
         ],
         phase: 2,
-        phaseTitle: 'Production with API/Terraform',
+        phaseTitle: 'Production with CLI, API or Terraform',
         countsTowardProgress: false,
         alerts: [
             {
@@ -458,6 +510,13 @@ curl -X POST "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/cus
         ],
         commands: [
             {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `cf custom-hostnames edit <HOSTNAME_ID> --zone example.com \\
+    --body '{"custom_metadata":{"customer_id":"12345","security_tag":"high"}}'`,
+            },
+            {
+                title: 'With curl',
                 language: 'bash',
                 code: `# Add custom metadata to an existing custom hostname
 curl -X PATCH "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/custom_hostnames/$CUSTOM_HOSTNAME_ID" \\
@@ -524,6 +583,13 @@ echo | openssl s_client -connect saas.customer.com:443 -servername saas.customer
 # Check hostname status via API
 curl -X GET "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/custom_hostnames?hostname=saas.customer.com" \\
     -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"`,
+            },
+            {
+                title: 'With the cf CLI',
+                language: 'bash',
+                code: `# Hostname status and certificate status
+cf custom-hostnames list --zone example.com --hostname saas.customer.com \\
+  | jq '.[0] | {status, ssl_status: .ssl.status}'`,
             },
         ],
     },

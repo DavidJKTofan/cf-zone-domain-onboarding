@@ -14,20 +14,21 @@ The checklists include:
 
 - Required and optional checkpoints; progress is saved in your browser.
 - Warnings for common pitfalls.
-- Copy-paste commands.
+- Copy-paste commands: the `cf` CLI first, then curl and `dig`.
 - Request-flow diagrams.
 - Dashboard deep links and Terraform files (Cloudflare provider v5).
 - Official documentation for every step.
 
 ## Use it from code or an AI agent
 
-All content is public and read-only, and needs no key.
+All content is public and read-only, and needs no key. The guides describe the changes; to make them in a Cloudflare account, use the [`cf` CLI](https://developers.cloudflare.com/cf/agents/) or the [Cloudflare API MCP server](https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/) (preferred for AI agents), or the dashboard, [API](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/), [SDKs](https://developers.cloudflare.com/fundamentals/api/reference/sdks/) or [Terraform](https://developers.cloudflare.com/terraform/).
 
 | Interface | How |
 | --- | --- |
 | **Markdown** | Append `.md` to a guide URL, or send `Accept: text/markdown`. [`/llms.txt`](https://onboarding.automatic-demo.com/llms.txt) indexes the guides, and [`/llms-full.txt`](https://onboarding.automatic-demo.com/llms-full.txt) has all of them in one file. |
-| **JSON API** | `/api/guides`, `/api/guides/{slug}`, `/api/steps/{slug}`, `/api/documentation`, `/api/health`. These are described in [`/api/openapi.json`](https://onboarding.automatic-demo.com/api/openapi.json). |
-| **MCP server** | Streamable HTTP at `https://onboarding.automatic-demo.com/mcp`. Tools: `list_guides`, `get_guide`, `get_step`, `search_guides`. |
+| **JSON API** | `/api/guides`, `/api/guides/{slug}`, `/api/steps/{slug}`, `/api/management`, `/api/documentation`, `/api/health`. These are described in [`/api/openapi.json`](https://onboarding.automatic-demo.com/api/openapi.json). |
+| **MCP server** | Streamable HTTP at `https://onboarding.automatic-demo.com/mcp`. Tools: `list_guides`, `get_guide`, `get_step`, `search_guides`, `list_management_tools`. |
+| **Make the changes** | [`/api/management`](https://onboarding.automatic-demo.com/api/management) lists every way to apply the guides and the rules agents should follow. Each guide's Markdown starts with the same list, and steps include `cf` CLI commands. |
 | **Discovery** | `/.well-known/api-catalog`, `/.well-known/mcp/server-card.json`, `/.well-known/agent-skills/index.json`, `/.well-known/ai-catalog.json`, `/sitemap.xml` |
 
 Full reference: [/docs/api](https://onboarding.automatic-demo.com/docs/api).

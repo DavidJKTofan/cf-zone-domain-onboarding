@@ -54,6 +54,7 @@ curl https://onboarding.automatic-demo.com/guide/cloudflare-for-saas.md</code></
 						<tr><td><a href="/api/guides"><code>GET /api/guides</code></a></td><td>Categories with guide metadata and links (no steps)</td></tr>
 						<tr><td><code>GET /api/guides/{slug}</code></td><td>One guide's metadata</td></tr>
 						<tr><td><code>GET /api/steps/{slug}</code></td><td>Ordered steps: checkpoints, alerts, commands, documentation, Terraform files</td></tr>
+						<tr><td><a href="/api/management"><code>GET /api/management</code></a></td><td>Ways to make the changes in a Cloudflare account, with guidance for AI agents</td></tr>
 						<tr><td><a href="/api/documentation"><code>GET /api/documentation</code></a></td><td>Documentation links for the migration guide, by topic</td></tr>
 						<tr><td><a href="/api/health"><code>GET /api/health</code></a></td><td><code>{"status":"ok"}</code></td></tr>
 					</tbody>
@@ -68,13 +69,23 @@ curl https://onboarding.automatic-demo.com/guide/cloudflare-for-saas.md</code></
 				<li><code>get_guide</code>: a whole guide as Markdown or JSON</li>
 				<li><code>get_step</code>: one step by number or id</li>
 				<li><code>search_guides</code>: keyword search across steps</li>
+				<li><code>list_management_tools</code>: ways to make the changes, and which ones agents should prefer</li>
 			</ul>
 			<pre><code># Claude Code
 claude mcp add --transport http onboarding-guides https://onboarding.automatic-demo.com/mcp
 
 # MCP Inspector
 npx @modelcontextprotocol/inspector@latest</code></pre>
-			<p>In the browser, the guide pages also register WebMCP tools (<code>get_current_step</code>, <code>go_to_step</code>, <code>set_checkpoint</code>, <code>get_progress</code>) when the browser supports <code>document.modelContext</code>.</p>
+			<p>In the browser, the guide pages also register WebMCP tools (<code>get_current_step</code>, <code>go_to_step</code>, <code>set_checkpoint</code>, <code>get_progress</code>, <code>list_management_tools</code>) when the browser supports <code>document.modelContext</code>.</p>
+
+			<h2 id="make-changes">Make the changes in Cloudflare</h2>
+			<p>Everything on this site is read-only: it describes the steps but never changes an account. To apply them:</p>
+			<ul>
+				<li><strong>Agents that can run shell commands:</strong> use the <a href="https://developers.cloudflare.com/cf/agents/" target="_blank" rel="noopener"><code>cf</code> CLI<span class="sr-only"> (opens in a new tab)</span></a>. Install it with <code>npm install --global cf</code>, sign in with <code>cf auth login</code> (or set <code>CLOUDFLARE_API_TOKEN</code>), find commands with <code>cf cli search</code> and preview them with <code>--dry-run</code>. Many steps include the matching <code>cf</code> command.</li>
+				<li><strong>Agents that connect through MCP:</strong> use the <a href="https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/" target="_blank" rel="noopener">Cloudflare API MCP server<span class="sr-only"> (opens in a new tab)</span></a> at <code>https://mcp.cloudflare.com/mcp</code>, which covers the whole Cloudflare API.</li>
+				<li><strong>People and existing projects:</strong> the dashboard, the <a href="https://developers.cloudflare.com/api/" target="_blank" rel="noopener">API<span class="sr-only"> (opens in a new tab)</span></a> with an <a href="https://developers.cloudflare.com/fundamentals/api/get-started/create-token/" target="_blank" rel="noopener">API token<span class="sr-only"> (opens in a new tab)</span></a>, the <a href="https://developers.cloudflare.com/fundamentals/api/reference/sdks/" target="_blank" rel="noopener">SDKs<span class="sr-only"> (opens in a new tab)</span></a>, or <a href="https://developers.cloudflare.com/terraform/" target="_blank" rel="noopener">Terraform<span class="sr-only"> (opens in a new tab)</span></a>.</li>
+			</ul>
+			<p>The full list and the rules agents should follow (confirm changes with the user, use scoped credentials) are at <a href="/api/management"><code>/api/management</code></a>, in the <code>list_management_tools</code> MCP tool, and in every guide's Markdown.</p>
 
 			<h2 id="discovery">Discovery documents</h2>
 			<div class="table-wrap">

@@ -5,6 +5,7 @@ import type { MigrationStep } from '../types';
 import { GUIDE_CATEGORIES, getGuideBySlug, toMetadata } from '../guides/registry';
 import type { GuideDefinition } from '../guides/types';
 import { json } from '../http';
+import { AGENT_GUIDANCE, MANAGEMENT_TOOLS } from '../management';
 import { openApiDocument } from '../openapi';
 import { guideUrls } from '../render/markdown';
 
@@ -53,8 +54,9 @@ export function handleApi(request: Request, url: URL): Response {
 				name: 'Cloudflare Onboarding Guides API',
 				openapi: `${origin}/api/openapi.json`,
 				docs: `${origin}/docs/api`,
-				endpoints: ['/api/guides', '/api/guides/{slug}', '/api/steps/{slug}', '/api/documentation', '/api/health'],
+				endpoints: ['/api/guides', '/api/guides/{slug}', '/api/steps/{slug}', '/api/management', '/api/documentation', '/api/health'],
 				mcp: `${origin}/mcp`,
+				make_changes: `${origin}/api/management`,
 			});
 		case '/api/health':
 			return json({ status: 'ok' }, { headers: { 'Cache-Control': 'no-store' } });
@@ -72,6 +74,13 @@ export function handleApi(request: Request, url: URL): Response {
 			});
 		case '/api/documentation':
 			return json(DOCUMENTATION_LINKS);
+		case '/api/management':
+			return json({
+				description:
+					'This API only describes the steps. Make the changes in a Cloudflare account with one of these tools; agents should prefer the ones marked agentPreferred.',
+				agentGuidance: AGENT_GUIDANCE,
+				tools: MANAGEMENT_TOOLS,
+			});
 		case '/api/steps': {
 			// Backwards compatible default: the domain migration guide.
 			return stepsResponse(getGuideBySlug('zero-downtime-migration')!);

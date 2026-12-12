@@ -72,6 +72,32 @@ export function openApiDocument(origin: string) {
 					},
 				},
 			},
+			'/api/management': {
+				get: {
+					operationId: 'listManagementTools',
+					summary: 'Ways to make the changes in a Cloudflare account, with guidance for AI agents',
+					description:
+						'This API is read-only. To apply a guide, use one of these tools: agents should prefer the cf CLI or the Cloudflare API MCP server (agentPreferred: true).',
+					responses: {
+						'200': {
+							description: 'Tools and agent guidance',
+							content: {
+								'application/json': {
+									schema: {
+										type: 'object',
+										required: ['agentGuidance', 'tools'],
+										properties: {
+											description: { type: 'string' },
+											agentGuidance: { type: 'array', items: { type: 'string' } },
+											tools: { type: 'array', items: { $ref: '#/components/schemas/ManagementTool' } },
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
 			'/api/documentation': {
 				get: {
 					operationId: 'getDocumentationLinks',
@@ -90,6 +116,23 @@ export function openApiDocument(origin: string) {
 		components: {
 			schemas: {
 				Error: { type: 'object', properties: { error: { type: 'string' } }, required: ['error'] },
+				ManagementTool: {
+					type: 'object',
+					required: ['id', 'name', 'agentPreferred', 'summary', 'start', 'url', 'links'],
+					properties: {
+						id: { type: 'string', enum: ['cf-cli', 'cloudflare-api-mcp', 'dashboard', 'api', 'sdks', 'terraform'] },
+						name: { type: 'string' },
+						agentPreferred: { type: 'boolean', description: 'One of the paths AI agents should use first' },
+						agentPreferredWhen: { type: 'string', description: 'Which agents should pick this tool' },
+						summary: { type: 'string', description: 'Text with `inline code` in backticks' },
+						start: { type: 'string', description: 'How to get started. Text with `inline code` in backticks' },
+						url: { type: 'string', format: 'uri' },
+						links: {
+							type: 'array',
+							items: { type: 'object', properties: { label: { type: 'string' }, url: { type: 'string', format: 'uri' } } },
+						},
+					},
+				},
 				Category: {
 					type: 'object',
 					properties: {
