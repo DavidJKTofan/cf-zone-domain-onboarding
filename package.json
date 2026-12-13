@@ -11,7 +11,8 @@
 		"types": "cf workers types",
 		"typecheck": "cf workers types && tsc --noEmit",
 		"test": "vitest run",
-		"check": "npm run typecheck && npm test && cf deploy --dry-run"
+		"check": "npm run typecheck && npm test && cf deploy --dry-run",
+		"demo:api-shield": "bash scripts/api-shield-demo.sh"
 	},
 	"dependencies": {
 		"@modelcontextprotocol/server": "2.4.0",

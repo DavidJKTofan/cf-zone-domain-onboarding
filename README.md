@@ -33,6 +33,8 @@ All content is public and read-only, and needs no key. The guides describe the c
 
 Full reference: [/docs/api](https://onboarding.automatic-demo.com/docs/api).
 
+Cloudflare API Shield checks `/api` requests against the OpenAPI document before they reach the Worker. A request it refuses gets a JSON body with a stable `code`, such as `SCHEMA_VIOLATION` (400), `UNKNOWN_ENDPOINT` (404), `METHOD_NOT_ALLOWED` (405), `ATTACK_DETECTED` (403) or `RATE_LIMITED` (429). [DEMO.md](DEMO.md) shows the setup and has a script that demonstrates each case.
+
 ```bash
 # Add the MCP server to Claude Code
 claude mcp add --transport http onboarding-guides https://onboarding.automatic-demo.com/mcp
@@ -67,7 +69,13 @@ npm run check
 npm run deploy
 ```
 
-`npm run deploy` deploys to the custom domain set in `cloudflare.config.ts`.
+`npm run deploy` deploys to the custom domain set in `cloudflare.config.ts`. Deploys are manual: pushing to GitHub does not deploy. Never use `wrangler deploy`, which uploads only the static files and takes the API and guide pages offline.
+
+```bash
+npm run demo:api-shield
+```
+
+`npm run demo:api-shield` runs the API Shield demo against production and checks every response; see [DEMO.md](DEMO.md).
 
 ### Project structure
 
@@ -83,6 +91,8 @@ src/
   mcp.ts               Read-only MCP server
 public/                HTML shells, styles.css, js/, img/, terraform/, _headers
 test/                  Vitest tests (API, pages, discovery, MCP, routing, content checks)
+scripts/               api-shield-demo.sh (API Shield demo and production check)
+DEMO.md                API Shield demo: what is configured and how to show it
 ```
 
 ### Adding a guide

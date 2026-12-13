@@ -61,6 +61,22 @@ curl https://onboarding.automatic-demo.com/guide/cloudflare-for-saas.md</code></
 				</table>
 			</div>
 			<p>Alert bodies use a small inline Markdown subset: <code>**bold**</code>, <code>*italic*</code>, <code>`code`</code>, <code>[text](https://…)</code> and line breaks.</p>
+			<h3 id="errors">Errors and limits</h3>
+			<p>Cloudflare checks every request against the OpenAPI description before it reaches the API. A refused request gets a JSON body such as <code>{"error":"Unknown API endpoint","code":"UNKNOWN_ENDPOINT"}</code>; branch on <code>code</code>, not on the message.</p>
+			<div class="table-wrap">
+				<table>
+					<thead><tr><th scope="col">Status</th><th scope="col"><code>code</code></th><th scope="col">When</th></tr></thead>
+					<tbody>
+						<tr><td>400</td><td><code>SCHEMA_VIOLATION</code></td><td>A parameter breaks the OpenAPI description, for example a slug outside <code>[a-z0-9-]</code></td></tr>
+						<tr><td>403</td><td><code>ATTACK_DETECTED</code></td><td>The request looks like an attack, such as injection in the query string</td></tr>
+						<tr><td>404</td><td><code>UNKNOWN_ENDPOINT</code></td><td>The path is not part of the API</td></tr>
+						<tr><td>405</td><td><code>METHOD_NOT_ALLOWED</code></td><td>Any method other than <code>GET</code>, <code>HEAD</code> or <code>OPTIONS</code></td></tr>
+						<tr><td>429</td><td><code>RATE_LIMITED</code></td><td>More than 120 requests a minute from one client; wait 60 seconds</td></tr>
+						<tr><td>429</td><td><code>ENUMERATION_DETECTED</code></td><td>More than 20 lookups of unknown guides a minute; guide lookups pause for 10 minutes</td></tr>
+					</tbody>
+				</table>
+			</div>
+			<p>An unknown but well-formed slug gets <code>404</code> with an <code>error</code> message and no <code>code</code>, from the API itself. List valid slugs with <code>GET /api/guides</code>.</p>
 
 			<h2 id="mcp">MCP server</h2>
 			<p>Remote MCP server over Streamable HTTP at <code>https://onboarding.automatic-demo.com/mcp</code>. No authentication; every tool is read-only.</p>

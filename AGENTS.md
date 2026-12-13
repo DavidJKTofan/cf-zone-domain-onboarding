@@ -20,10 +20,14 @@ Guidance for AI coding agents and people working on this repository. Read this b
 | Type check | `npm run typecheck` |
 | Tests (run inside workerd) | `npm test` |
 | Everything before a deploy | `npm run check` (typecheck, tests, and `cf deploy --dry-run`) |
-| Deploy | `CLOUDFLARE_ACCOUNT_ID=<ENT account ID> npx cf deploy`; ask the maintainer first. Production lives in the account that owns the `automatic-demo.com` zone. The maintainer's checkout is bound to the `onboarding-ent` sign-in profile (`cf auth activate`), but that profile reaches several accounts, so always set `CLOUDFLARE_ACCOUNT_ID`. Without it, the deploy can upload to the wrong account and then fail to attach the domain. |
+| API Shield demo and production check | `npm run demo:api-shield` (`scripts/api-shield-demo.sh`; see [DEMO.md](DEMO.md)). Sends about 25 requests to production and exits 1 if any edge rule or Worker route answers differently than expected. |
+| Deploy | `CLOUDFLARE_ACCOUNT_ID=<ENT account ID> npx cf deploy`; ask the maintainer first. Deploys are manual only: pushing to GitHub deploys nothing. Production lives in the account that owns the `automatic-demo.com` zone. The maintainer's checkout is bound to the `onboarding-ent` sign-in profile (`cf auth activate`), but that profile reaches several accounts, so always set `CLOUDFLARE_ACCOUNT_ID`. Without it, the deploy can upload to the wrong account and then fail to attach the domain. |
 
 - **Node:** `cf` needs Node 26.12 or later.
-- **Wrangler:** it stays a devDependency because `cf` uses it as the bundler (4.163 or later required). Never deploy with `wrangler deploy`: this project has no `wrangler.jsonc`, so Wrangler uploads `./public` as an assets-only Worker with no script and no `runWorkerFirst`, and every Worker route (`/api/*`, `/guide/*`, `/mcp`, discovery files) returns an empty 404. That happened on 2026-12-12 (version `8dea154d`). To recover, redeploy with `cf`, or roll back by deploying the last good version at 100% (`POST /accounts/{account_id}/workers/scripts/cf-zone-domain-onboarding/deployments`).
+- **Wrangler:** it stays a devDependency because `cf` uses it as the bundler (4.163 or later required). Never deploy with `wrangler deploy`: this project has no `wrangler.jsonc`, so Wrangler uploads `./public` as an assets-only Worker with no script and no `runWorkerFirst`, and every Worker route (`/api/*`, `/guide/*`, `/mcp`, discovery files) returns an empty 404.
+- **What happened:** a Workers Builds trigger ("Deploy default branch", left over from before the move to `cf`) ran `npx wrangler deploy` on every push to `main`. It took production down twice on 2026-12-12: at 10:09 UTC (version `8dea154d`) and at 23:01 UTC (`375121c1`).
+- **What changed:** the trigger was deleted on 2026-12-13. Do not re-create a Workers Builds trigger with `wrangler deploy`.
+- **To recover:** redeploy with `cf`, or roll back by deploying the last good version at 100% (`POST /accounts/{account_id}/workers/scripts/cf-zone-domain-onboarding/deployments`). Then run `npm run demo:api-shield` to confirm.
 - **Install scripts:** npm blocks the install scripts of `workerd`, `esbuild` and similar packages; `cf dev` and the tests work without them.
 
 ## Configuration
@@ -74,6 +78,8 @@ public/
   js/webmcp.js          WebMCP tools, registered only when the browser supports them
   img/, terraform/      Step screenshots and downloadable Terraform files
 test/                   Vitest in workerd: API, pages, discovery, MCP, routing (runWorkerFirst), management, content checks
+scripts/api-shield-demo.sh   Live API Shield demo against production (bash + curl); doubles as a production check
+DEMO.md                 The API Shield demo: what is configured, how to run and present it
 ```
 
 Request order in `src/index.ts`:
@@ -284,7 +290,7 @@ The skip rules only skip later rules in their own phase. Rate limiting runs in a
 
 ### API Shield for `/api`
 
-API Shield protects the JSON API on the zone. This config lives in Cloudflare, not in this repo; it was set up on 2026-12-12 through the Cloudflare API MCP server. Rule names use `[API:onboarding]` and refs start with `onboarding_api_`.
+API Shield protects the JSON API on the zone. This config lives in Cloudflare, not in this repo; it was set up on 2026-12-12 through the Cloudflare API MCP server. Rule names use `[API:onboarding]` and refs start with `onboarding_api_`. [DEMO.md](DEMO.md) explains it for a customer demo, and `npm run demo:api-shield` checks every rule against production.
 
 **Schema validation.** The live `/api/openapi.json` is uploaded as schema `0a6b9dcd-46a1-4bc7-8672-4aceaf4b94cb` (`onboarding-guides-api v1.0.0 (openapi.json)`) with validation enabled. API Shield reads the 3.1.0 document as OpenAPI 3.0, which works because it uses no 3.1-only request features. It validates the `slug` path parameter against `^[a-z0-9-]+$`. Like the Petstore schema on the same zone, it does not mitigate anything by itself: the custom rules below act on its fields.
 
@@ -323,6 +329,7 @@ The two rate limiting rules work in layers. Schema validation stops malformed sl
 1. Update `src/openapi.ts`, deploy, then upload the new document as a new schema with validation off.
 2. Add any new operations: `POST /zones/{zone_id}/api_gateway/operations`.
 3. Enable validation on the new schema, and delete the old one.
+4. Run `npm run demo:api-shield`, and add a check to `scripts/api-shield-demo.sh` for the new path.
 
 Saved operations take about a minute to reach the edge. Until then the fallthrough rule matches every request to them. So add operations first and wait a minute before you test, or switch `onboarding_api_unknown_endpoint` to Log while you roll out.
 
